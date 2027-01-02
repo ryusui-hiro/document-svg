@@ -7,7 +7,7 @@ use crate::ir::{
     GradientStop, LinearGradient, Node, Page, Paint, SourceMeta, Stroke, TilingPatternDefinition,
 };
 use crate::ooxml::element::Element;
-use crate::ooxml::pptx::{Theme, printed_size, transformed_drawingml_color};
+use crate::ooxml::pptx::{Theme, printed_size, word_color};
 use crate::ooxml::vml::color_value;
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{Relationships, ZipPackage, color_from_hex};
@@ -237,15 +237,14 @@ pub(super) fn theme_color(
     };
     let share = |share: Option<&str>| {
         let share = i64::from_str_radix(share?, 16).ok()?;
-        Some((share as f64 / 255.0).clamp(0.0, 1.0) * 100_000.0)
+        Some((share as f64 / 255.0).clamp(0.0, 1.0))
     };
     let mut color = theme.color(name);
     if let Some(tint) = share(tint) {
-        color = transformed_drawingml_color(&color, "lumMod", tint);
-        color = transformed_drawingml_color(&color, "lumOff", 100_000.0 - tint);
+        color = word_color(&color, tint, 1.0 - tint);
     }
     if let Some(shade) = share(shade) {
-        color = transformed_drawingml_color(&color, "lumMod", shade);
+        color = word_color(&color, shade, 0.0);
     }
     color
 }

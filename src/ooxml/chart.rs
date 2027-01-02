@@ -5,7 +5,7 @@ use quick_xml::events::Event;
 
 use crate::error::{Error, Result};
 use crate::ir::{IDENTITY, Node, Paint, SourceMeta, Stroke, TextAnchor};
-use crate::ooxml::pptx::transformed_drawingml_color;
+use crate::ooxml::pptx::{start_color, transformed_color, transformed_drawingml_color};
 use crate::ooxml::{attribute, decode_xml_reference, local_name};
 
 mod axes;
@@ -1112,6 +1112,7 @@ fn color_value(
     theme: &HashMap<String, String>,
 ) -> Option<String> {
     let value = attribute(start, b"val")?;
+    start_color();
     match local_name(start.name().as_ref()) {
         b"srgbClr" if value.len() == 6 => Some(format!("#{}", value.to_ascii_uppercase())),
         b"schemeClr" => {
@@ -1481,11 +1482,8 @@ fn palette_color(palette: &[String], index: usize) -> String {
     let color = &palette[index % palette.len()];
     match index / palette.len() % 3 {
         0 => color.clone(),
-        1 => transformed_drawingml_color(color, "lumMod", 60_000.0),
-        _ => {
-            let darker = transformed_drawingml_color(color, "lumMod", 80_000.0);
-            transformed_drawingml_color(&darker, "lumOff", 20_000.0)
-        }
+        1 => transformed_color(color, &[("lumMod", 60_000.0)]),
+        _ => transformed_color(color, &[("lumMod", 80_000.0), ("lumOff", 20_000.0)]),
     }
 }
 

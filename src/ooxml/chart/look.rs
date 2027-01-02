@@ -7,8 +7,8 @@ use super::super::element::Element;
 use super::super::font_metrics::{FontMetrics, reach_of, stack_of, with_fallback};
 use super::super::gradient::blended_stops;
 use super::super::pptx::{
-    Theme, drawingml_preset_color, line_cap, preset_dash, shorten_dashes,
-    transformed_drawingml_color,
+    Theme, drawingml_preset_color, line_cap, preset_dash, shorten_dashes, start_color,
+    transformed_color, transformed_drawingml_color,
 };
 use super::{CHART_COLORS, palette_color};
 use crate::error::Result;
@@ -385,11 +385,8 @@ impl ChartLook {
     /// The thin line of the theme around something of `color`.
     pub(super) fn fine_line(&self, color: &str) -> Stroke {
         if self.theme_2007 {
-            let darker = transformed_drawingml_color(color, "shade", 95_000.0);
-            plain_stroke(
-                &transformed_drawingml_color(&darker, "satMod", 105_000.0),
-                0.75,
-            )
+            let fine = [("shade", 95_000.0), ("satMod", 105_000.0)];
+            plain_stroke(&transformed_color(color, &fine), 0.75)
         } else {
             plain_stroke(color, 0.5)
         }
@@ -408,10 +405,7 @@ impl ChartLook {
         };
         Shape {
             fill: Some(Paint::solid(color("lt1", "#FFFFFF"))),
-            line: Some(plain_stroke(
-                &transformed_drawingml_color(&color("dk1", "#000000"), "tint", 75_000.0),
-                0.75,
-            )),
+            line: Some(plain_stroke(&lighter(&color("dk1", "#000000")), 0.75)),
             line_width: None,
         }
     }
@@ -674,6 +668,16 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// The colour of the text a quarter lighter, as the lines of charts have it.
+/// Office has a grey of its own for black.
+fn lighter(text: &str) -> String {
+    if text == "#000000" {
+        "#868686".into()
+    } else {
+        transformed_color(text, &[("tint", 75_000.0)])
+    }
+}
+
 /// Stands for the colour of a series (`phClr`) until it is known.
 pub(super) const SERIES_COLOR: &str = "#SERIES";
 
@@ -682,8 +686,8 @@ impl Reader<'_> {
     /// Office lighten it.
     pub fn faded(&self, share: f64) -> String {
         let color = self.scheme("tx1").unwrap_or_else(|| "#000000".into());
-        let color = transformed_drawingml_color(&color, "lumMod", share * 100_000.0);
-        transformed_drawingml_color(&color, "lumOff", (1.0 - share) * 100_000.0)
+        let rest = (1.0 - share) * 100_000.0;
+        transformed_color(&color, &[("lumMod", share * 100_000.0), ("lumOff", rest)])
     }
 
     pub fn scheme(&self, name: &str) -> Option<String> {
@@ -743,6 +747,7 @@ impl Reader<'_> {
             }
         };
         let mut opacity = 1.0;
+        start_color();
         for change in &element.children {
             let Some(amount) = change.number("val") else {
                 continue;
@@ -892,7 +897,7 @@ impl Reader<'_> {
         if self.depth {
             return plain_stroke(&color, 0.75);
         }
-        plain_stroke(&transformed_drawingml_color(&color, "tint", 75_000.0), 0.75)
+        plain_stroke(&lighter(&color), 0.75)
     }
 
     fn typeface(&self, properties: &Element, name: &str) -> Option<String> {
@@ -1309,7 +1314,8 @@ pub(super) fn style_color(palette: &[String], style: usize, index: usize, count:
         return color;
     }
     #[allow(clippy::cast_precision_loss)]
-    let amount = -70.0 + 140.0 * (cycle + 1) as f64 / (cycles + 1) as f64;
+    // In whole percents.
+    let amount = (-70.0 + 140.0 * (cycle + 1) as f64 / (cycles + 1) as f64).floor();
     let name = if amount < 0.0 { "shade" } else { "tint" };
-    transformed_drawingml_color(&color, name, (100.0 - amount.abs()) * 1000.0)
+    transformed_color(&color, &[(name, (100.0 - amount.abs()) * 1000.0)])
 }

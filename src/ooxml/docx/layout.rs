@@ -527,6 +527,9 @@ pub(super) struct Layout<'a> {
     /// The number of the note being laid out.
     current_note: String,
     page_offset: isize,
+    /// The number that the pages are to be counted from, for a section that
+    /// starts on this page, and how much stands above it.
+    counts_from: Option<(usize, usize)>,
     /// Whether the first sheet of the document is an even one, because its
     /// pages are numbered from an even number.
     starts_even: bool,
@@ -781,6 +784,7 @@ fn lay_out(
             .setup
             .number_start
             .is_some_and(|start| start.is_multiple_of(2)),
+        counts_from: None,
         page_offset: first.setup.number_start.map_or(0, |start| {
             isize::try_from(start).unwrap_or(0).saturating_sub(1)
         }),
@@ -1582,6 +1586,9 @@ impl Layout<'_> {
             self.mirror_margins();
             self.story_references.clone_from(story_references);
             self.columns = self.section_columns();
+            if let Some(start) = setup.number_start {
+                self.counts_from = Some((start, self.page.nodes.len()));
+            }
             self.column = 0;
             self.column_top = self.y;
             self.column_bottom = self.body.1;
@@ -1704,6 +1711,15 @@ impl Layout<'_> {
         }
         self.page.warnings.clone_from(&self.warnings);
         let next_number = self.page.number + 1;
+        if let Some((start, nodes)) = self.counts_from.take() {
+            // The page that the section starts on has its number, though it
+            // shows that of the section before. Where nothing of it found
+            // room there, it starts on the next page.
+            let first = self.page.number + usize::from(self.page.nodes.len() <= nodes);
+            self.page_offset = isize::try_from(start)
+                .unwrap_or(0)
+                .saturating_sub(isize::try_from(first).unwrap_or(0));
+        }
         let finished = std::mem::replace(
             &mut self.page,
             Page::new(
@@ -5446,7 +5462,14 @@ impl Layout<'_> {
             .as_ref()
             .unwrap_or(&paragraph.mark)
             .with_text(format!("{marker}{suffix}"));
+        if number.hidden {
+            // It is counted, but takes no room.
+            return paragraph.runs.clone();
+        }
         number.is_number = true;
+        if number.capitals {
+            number.text = number.text.to_uppercase();
+        }
         // A bullet like “·” is no letter of ASCII, so the other font draws it.
         if let Some(font) = &number.fonts.beyond_ascii
             && is_symbol_font(font)

@@ -589,7 +589,7 @@ fn the_page_has_a_background() {
         shown,
     );
     assert!(
-        tinted.contains("#7FE6F4"),
+        tinted.contains("#7FE5F4"),
         "{}",
         &tinted[tinted.find("<path").unwrap()..]
     );

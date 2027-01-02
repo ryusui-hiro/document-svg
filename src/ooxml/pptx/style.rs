@@ -8,8 +8,8 @@ use quick_xml::events::{BytesStart, Event};
 use super::color::drawingml_preset_color;
 use super::theme::Theme;
 use super::{
-    EMU_PER_POINT, GradientStop, Paint, Shape, ShapeKind, line_cap, preset_dash, transformed_alpha,
-    transformed_drawingml_color,
+    EMU_PER_POINT, GradientStop, Paint, Shape, ShapeKind, line_cap, preset_dash, start_color,
+    transformed_alpha, transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
 use crate::ir::{LineCap, LineJoin};
@@ -240,6 +240,7 @@ impl StyleColor {
             StyleColorBase::Scheme(name) => (theme.color(name), 1.0),
             StyleColorBase::Fixed(color) => (color.clone(), 1.0),
         };
+        start_color();
         for (operation, value) in &self.transforms {
             transform(&mut color, &mut opacity, operation, *value);
         }
@@ -523,6 +524,9 @@ pub(super) fn is_color_transform(name: &str) -> bool {
 /// one.
 pub(super) fn drawingml_color(start: &BytesStart<'_>, name: &str, theme: &Theme) -> Option<String> {
     let value = || attribute(start, b"val").unwrap_or_default();
+    if matches!(name, "schemeClr" | "srgbClr" | "sysClr" | "prstClr") {
+        start_color();
+    }
     Some(match name {
         "schemeClr" => theme.color(&value()),
         "srgbClr" => color_from_hex(&value(), "#000000"),

@@ -25,7 +25,7 @@ use crate::ooxml::chart::{ChartData, ChartTheme, choice_is_drawn, not_drawn, rea
 use crate::ooxml::gradient::blended_stops;
 use crate::ooxml::line_end::LineEnd;
 use crate::ooxml::pptx::embedded::draw_sheet_shape;
-use crate::ooxml::pptx::{Theme, line_cap, transformed_drawingml_color};
+use crate::ooxml::pptx::{Theme, line_cap, start_color, transformed_drawingml_color};
 use crate::ooxml::{
     Relationships, ZipPackage, attribute, color_from_hex, decode_xml_reference, local_name,
     parse_f64, parse_i64, text_advance_factor,
@@ -1177,6 +1177,7 @@ fn handle_start(
                     "prstClr" => preset_color(attribute(start, b"val").as_deref()).into(),
                     _ => "#000000".into(),
                 };
+                start_color();
                 let pending = PendingColor {
                     target,
                     color,

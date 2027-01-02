@@ -41,6 +41,12 @@
   - Up to Word 2010, a table reaches out of the text by the margins of the cells of its first row, where they have margins of their own.
   - Text behind a page break that starts its paragraph stands where the first line does.
   - In equations, a superscript in a root or under a fraction line is raised less, a minus after a sign and a space belongs to what follows it, and `∑` within text and the braces around two or three lines have the width that Word gives them. A fraction keeps more room over a root, and rows of equations in which nothing hangs down stand closer.
+- Numbers in Word documents that were others than in Word:
+  - Pages are counted anew from the page that a section starts on, also where it starts in the middle of it (`<w:pgNumType w:start="1"/>` in a continuous section).
+  - A level of a list that is not to start anew after every level before it (`<w:lvlRestart>`) goes on counting. Its items began at 1 again.
+  - List numbers in capitals (`w:caps`) are in capitals, hidden ones (`w:vanish`) are hidden, and a list can start at 0.
+  - A header that repeats a heading (`STYLEREF`) finds its style where Word has written all the names of it in the field.
+- Theme colours with a tint, a shade or a change of light are the very ones that Office shows. Most were one or two steps of 255 beside them, such as `#808080` for `#7F7F7F`. Excel's cells, the shapes of all three programs and the text effects of Word each have their own way to count, which docsvg now follows.
 - Word 2010 and older documents that set punctuation closer set spaces closer by a fifth at most to take one more word. It was a quarter.
 - Bold Meiryo and Microsoft YaHei, slanted bold Georgia, DengXian Light, STKaiti and Arial Nova have the widths that Office gives them.
 - On Linux computers with the IPA fonts, text in ＭＳ Ｐゴシック, ＭＳ Ｐ明朝 and the HGP fonts is shown in IPAPGothic or IPAPMincho where the Noto fonts are missing. Brackets lay over the character after them.

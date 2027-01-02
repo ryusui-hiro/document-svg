@@ -11,7 +11,7 @@ use crate::ir::{
     GlowEffect, GradientStop, LineCap, LineJoin, LinearGradient, OuterShadow, Paint, Stroke,
 };
 use crate::ooxml::pptx::Theme;
-use crate::ooxml::pptx::transformed_drawingml_color;
+use crate::ooxml::pptx::{start_color, transformed_drawingml_color, word_color};
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
 
 const EMU_PER_POINT: f64 = 12_700.0;
@@ -38,6 +38,18 @@ impl Color {
         } else {
             color_from_hex(&self.name, "#000000")
         };
+        let (mut times, mut plus) = (1.0, 0.0);
+        for (change, value) in &self.changes {
+            match change.as_str() {
+                "lumMod" => (times, plus) = (times * value / 1e5, plus * value / 1e5),
+                "lumOff" => plus += value / 1e5,
+                _ => times = f64::NAN,
+            }
+        }
+        if !self.changes.is_empty() && times.is_finite() {
+            return word_color(&color, times, plus);
+        }
+        start_color();
         self.changes.iter().fold(color, |color, (change, value)| {
             transformed_drawingml_color(&color, change, *value)
         })

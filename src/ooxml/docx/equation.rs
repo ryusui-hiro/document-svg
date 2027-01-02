@@ -1283,7 +1283,7 @@ fn matrix(
     for row in &rows {
         let (ascent, descent) = reach(row);
         if let Some(above) = above {
-            y += (line * size).max(above + ascent + 0.355 * size);
+            y += (line * size).max(above + ascent + 0.33 * size);
         }
         above = Some(descent);
         lines.push((y, ascent, descent));
@@ -1858,13 +1858,13 @@ fn special_letter(character: char, letters: Letters) -> Option<char> {
 /// its size.
 fn reach(character: char, italic: bool) -> (f64, f64) {
     match character {
-        '0'..='9' => (0.66, 0.01),
+        '0'..='9' => (0.67, 0.01),
         'b' | 'd' | 'h' | 'k' | 'l' => (0.69, 0.01),
         'f' => (0.69, if italic { 0.2 } else { 0.0 }),
         'i' => (0.66, 0.01),
         'j' => (0.66, 0.22),
         't' => (0.57, 0.01),
-        'g' | 'p' | 'q' | 'y' => (0.47, 0.19),
+        'g' | 'p' | 'q' | 'y' => (0.47, 0.205),
         'a'..='z' => (0.47, 0.01),
         'Q' => (0.67, 0.18),
         'J' => (0.66, 0.1),

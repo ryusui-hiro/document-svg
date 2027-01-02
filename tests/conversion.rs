@@ -7297,7 +7297,7 @@ fn renders_docx_superscript_and_subscript_runs() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains(">x</tspan>"));
-    assert!(svg.contains("font-size=\"6.5\""));
+    assert!(svg.contains("font-size=\"6\""));
     assert!(svg.contains("baseline-shift=\"3.5\""));
     assert!(svg.contains("baseline-shift=\"-1\""));
 }

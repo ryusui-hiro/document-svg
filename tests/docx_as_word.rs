@@ -1478,6 +1478,117 @@ fn a_list_number_stands_by_its_justification() {
     }
 }
 
+/// The text of paragraphs at the levels of one list, whose first two levels
+/// have `first` and `second` for more properties.
+fn leveled(first: &str, second: &str, levels: &[u8]) -> String {
+    let level = |index: usize, more: &str| {
+        format!(
+            r#"<w:lvl w:ilvl="{index}"><w:start w:val="1"/><w:numFmt w:val="decimal"/>{more}</w:lvl>"#
+        )
+    };
+    let plain = r#"<w:lvlText w:val="p%2-"/><w:suff w:val="nothing"/>"#;
+    let numbering = format!(
+        r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1">{}{}{}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#,
+        level(0, first),
+        level(1, plain),
+        level(2, second)
+    );
+    let body = levels
+        .iter()
+        .map(|level| {
+            let properties =
+                format!(r#"<w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="1"/></w:numPr>"#);
+            formatted(&properties, "x")
+        })
+        .collect::<String>();
+    let pages = arial_pages(&body, &[("word/numbering.xml", numbering.as_bytes())]);
+    let mut text = String::new();
+    for run in pages[0].split("<tspan").skip(1) {
+        text += run.split('>').nth(1).unwrap().split('<').next().unwrap();
+    }
+    text
+}
+
+#[test]
+fn a_level_of_a_list_starts_anew_only_where_it_asks_to() {
+    let first = r#"<w:lvlText w:val="s%1-"/><w:suff w:val="nothing"/>"#;
+    let inner = r#"<w:lvlText w:val="%3."/><w:suff w:val="nothing"/>"#;
+    let order = [0, 1, 2, 2, 1, 2, 0, 2];
+    assert_eq!(
+        leveled(first, inner, &order),
+        "s1-xp1-x1.x2.xp2-x1.xs2-x1.x"
+    );
+    let restart = |level: u8| format!(r#"<w:lvlRestart w:val="{level}"/>{inner}"#);
+    assert_eq!(
+        leveled(first, &restart(1), &order),
+        "s1-xp1-x1.x2.xp2-x3.xs2-x1.x"
+    );
+    assert_eq!(
+        leveled(first, &restart(0), &order),
+        "s1-xp1-x1.x2.xp2-x3.xs2-x4.x"
+    );
+}
+
+#[test]
+fn a_list_number_can_be_hidden_or_in_capitals() {
+    let first = |look: &str| {
+        format!(r#"<w:lvlText w:val="Part %1:"/><w:suff w:val="nothing"/><w:rPr>{look}</w:rPr>"#)
+    };
+    let inner = r#"<w:lvlText w:val="%1.%3:"/><w:suff w:val="nothing"/>"#;
+    let order = [0, 2, 0, 2];
+    assert_eq!(
+        leveled(&first("<w:caps/>"), inner, &order),
+        "PART 1:x1.1:xPART 2:x2.1:x"
+    );
+    assert_eq!(
+        leveled(&first("<w:vanish/>"), inner, &order),
+        "x1.1:xx2.1:x"
+    );
+}
+
+#[test]
+fn a_section_on_the_same_page_counts_its_pages_from_there() {
+    let section = r#"<w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="header"/><w:pgSz w:w="8000" w:h="6000"/><w:pgMar w:top="1000" w:bottom="1000" w:left="1000" w:right="1000" w:header="200"/></w:sectPr></w:pPr></w:p>"#;
+    let broken = r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#;
+    let body = paragraph("one")
+        + broken
+        + &paragraph("two")
+        + section
+        + &paragraph("three")
+        + broken
+        + &paragraph("four");
+    let header = format!(
+        r#"<w:hdr xmlns:w="w"><w:p>{}</w:p></w:hdr>"#,
+        field("PAGE", "0")
+    );
+    let styles = arial("<w:pPrDefault/>", "");
+    let pages = pages_with(
+        &body,
+        r#"<w:headerReference w:type="default" r:id="header"/><w:type w:val="continuous"/><w:pgNumType w:start="5"/>"#,
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/header.xml", header.as_bytes()),
+        ],
+    );
+    assert!(pages[1].contains(">two<") && pages[1].contains(">three<"));
+    // The page where it starts is number 5, but still shows the other one.
+    for (page, number) in pages.iter().zip(["1", "2", "6"]) {
+        assert!(position(page, number).1 < 50.0, "{number}: {page}");
+    }
+}
+
+#[test]
+fn a_header_finds_a_style_by_all_of_its_names() {
+    let field = field(r#"STYLEREF "Chapter,Ch""#, "Stale");
+    let styles = r#"<w:style w:type="paragraph" w:styleId="C1"><w:name w:val="Chapter"/><w:aliases w:val="Ch"/></w:style>"#;
+    let body = formatted(r#"<w:pStyle w:val="C1"/>"#, "Birds");
+    let page = headed_pages(&body, &format!("<w:p>{field}</w:p>"), styles).remove(0);
+    assert!(
+        position(&page, "Birds").1 < 50.0 && !page.contains("Stale"),
+        "{page}"
+    );
+}
+
 #[test]
 fn a_list_starts_again_where_its_number_says_so() {
     let level = |index: usize| {

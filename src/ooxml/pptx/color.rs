@@ -2,6 +2,8 @@
 //! `shade`, `lumMod`, `alphaMod` and the like) and where a colour lands on a
 //! shape or a run.
 
+use std::cell::RefCell;
+
 use super::text::Run;
 use super::{PaintTarget, Shape};
 use crate::ir::Paint;
@@ -177,7 +179,7 @@ pub(super) fn transformed_alpha(opacity: f64, operation: &str, raw_value: f64) -
 }
 
 pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_value: f64) -> String {
-    let Some(mut rgb) = parse_hex_rgb(color) else {
+    let Some(mut rgb) = exact(color).or_else(|| parse_hex_rgb(color)) else {
         return color.into();
     };
     let factor = raw_value / 100_000.0;
@@ -212,12 +214,75 @@ pub(crate) fn transformed_drawingml_color(color: &str, operation: &str, raw_valu
             rgb = hsl_to_rgb(hue, saturation, lightness);
         }
     }
-    format!(
-        "#{:02X}{:02X}{:02X}",
-        (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (rgb[2].clamp(0.0, 1.0) * 255.0).round() as u8
-    )
+    let rgb = rgb.map(|channel| channel.clamp(0.0, 1.0));
+    let [red, green, blue] = rgb.map(shown);
+    let result = format!("#{red:02X}{green:02X}{blue:02X}");
+    EXACT.with_borrow_mut(|known| {
+        known.retain(|(shown, _)| *shown != result);
+        if known.len() >= 16 {
+            known.remove(0);
+        }
+        known.push((result.clone(), rgb));
+    });
+    result
+}
+
+/// The byte of a channel. A half goes to the even one, but half of white is
+/// #7F7F7F in Office.
+fn shown(channel: f64) -> u8 {
+    let scaled = (channel * 255.0 * 1e6).round() / 1e6;
+    #[allow(clippy::float_cmp)]
+    if scaled == 127.5 {
+        127
+    } else {
+        scaled.round_ties_even() as u8
+    }
+}
+
+thread_local! {
+    /// What the last transforms gave before it was rounded to a colour that
+    /// can be written. Office rounds only after the last transform of a
+    /// colour, and the next one of it finds its exact value here.
+    static EXACT: RefCell<Vec<(String, [f64; 3])>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The exact value of a colour that the last transforms gave.
+fn exact(color: &str) -> Option<[f64; 3]> {
+    EXACT.with_borrow(|known| {
+        let found = known.iter().find(|(shown, _)| shown == color);
+        found.map(|(_, rgb)| *rgb)
+    })
+}
+
+/// A colour after the transforms, each with its value.
+pub(crate) fn transformed_color(color: &str, transforms: &[(&str, f64)]) -> String {
+    start_color();
+    transforms
+        .iter()
+        .fold(color.to_owned(), |color, (operation, value)| {
+            transformed_drawingml_color(&color, operation, *value)
+        })
+}
+
+/// A colour with its light multiplied and added to, as Word does it for its
+/// own text and pages: with the saturation in steps of 240, and cut, not
+/// rounded, to whole bytes. Shapes go by `transformed_color` in Word too.
+pub(crate) fn word_color(color: &str, times: f64, plus: f64) -> String {
+    let Some(rgb) = parse_hex_rgb(color) else {
+        return color.into();
+    };
+    let (hue, saturation, lightness) = rgb_to_hsl(rgb);
+    let saturation = (saturation * 240.0).round() / 240.0;
+    let lightness = (lightness * times + plus).clamp(0.0, 1.0);
+    let rgb = hsl_to_rgb(hue, saturation, lightness);
+    let [red, green, blue] = rgb.map(|channel| (channel.clamp(0.0, 1.0) * 255.0 + 1e-6) as u8);
+    format!("#{red:02X}{green:02X}{blue:02X}")
+}
+
+/// Forgets the colours before this one, which starts anew: a colour that is
+/// written out is exactly that.
+pub(crate) fn start_color() {
+    EXACT.with_borrow_mut(Vec::clear);
 }
 
 fn to_linear(channel: f64) -> f64 {
@@ -273,4 +338,40 @@ fn hsl_to_rgb(hue: f64, saturation: f64, lightness: f64) -> [f64; 3] {
     };
     let match_value = lightness - chroma * 0.5;
     rgb.map(|channel| channel + match_value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_are_rounded_once_after_all_transforms() {
+        let shown = |color: &str, transforms: &[(&str, f64)]| transformed_color(color, transforms);
+        // The line of a theme of Office 2007 around its second accent.
+        let line = [("shade", 95_000.0), ("satMod", 105_000.0)];
+        assert_eq!(shown("#C0504D", &line), "#BE4B48");
+        assert_eq!(shown("#4F81BD", &line), "#4A7EBB");
+        let lighter = |share: f64| [("lumMod", 100_000.0 - share), ("lumOff", share)];
+        assert_eq!(shown("#1F497D", &lighter(80_000.0)), "#C6D9F1");
+        assert_eq!(shown("#000000", &lighter(25_000.0)), "#404040");
+        // Halves.
+        assert_eq!(shown("#000000", &lighter(50_000.0)), "#7F7F7F");
+        assert_eq!(shown("#44546A", &[("lumMod", 75_000.0)]), "#333F50");
+        assert_eq!(shown("#16A7BF", &[("lumMod", 75_000.0)]), "#107D8F");
+    }
+
+    #[test]
+    fn a_colour_that_is_written_out_starts_anew() {
+        let once = transformed_color("#C0504D", &[("shade", 95_000.0)]);
+        start_color();
+        let rounded = transformed_drawingml_color(&once, "satMod", 105_000.0);
+        assert_eq!(rounded, "#BF4B48");
+    }
+
+    #[test]
+    fn word_cuts_the_colours_of_its_text() {
+        assert_eq!(word_color("#1F497D", 0.75, 0.0), "#17365D");
+        assert_eq!(word_color("#4F81BD", 0.75, 0.0), "#366092");
+        assert_eq!(word_color("#1F497D", 0.6, 0.4), "#548DD4");
+    }
 }
