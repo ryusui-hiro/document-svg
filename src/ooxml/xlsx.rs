@@ -789,8 +789,8 @@ fn convert_package<R: Read + Seek>(
 
 /// Break cell text into the lines Excel shows when the cell wraps: at the
 /// line breaks in the text, then where the next character would run past
-/// `width`: after a space or between Japanese characters, but not before a
-/// closing mark such as 。 or 」. A word longer than the whole width is broken
+/// `width`: after a space or a hyphen, or between Japanese characters, but not
+/// before a closing mark such as 。 or 」. A word longer than the whole width is broken
 /// between characters.
 fn wrap_cell_text(text: &str, advance: impl Fn(char) -> f64, width: f64) -> Vec<String> {
     let mut lines = Vec::new();
@@ -803,7 +803,13 @@ fn wrap_cell_text(text: &str, advance: impl Fn(char) -> f64, width: f64) -> Vec<
         for (index, &character) in characters.iter().enumerate() {
             if index > start {
                 let before = characters[index - 1];
-                if character != ' ' && (before == ' ' || breaks_between(before, character)) {
+                // A hyphen in a word, as in C1-03, ends a line too.
+                let hyphen = before == '-'
+                    && character.is_alphanumeric()
+                    && (index.checked_sub(2)).is_some_and(|at| characters[at].is_alphanumeric());
+                if character != ' '
+                    && (before == ' ' || hyphen || breaks_between(before, character))
+                {
                     chance = Some(index);
                 }
             }
@@ -8771,16 +8777,19 @@ impl Sheet {
                     (left, right)
                 };
                 let clip_id = format!("cell-clip-{row}-{column}");
-                page.clips.push(crate::ir::ClipPath {
-                    id: clip_id.clone(),
-                    d: format!(
+                let clip_to = |bottom: f64| {
+                    format!(
                         "M {} {} H {} V {} H {} Z",
                         fmt(clip_left),
                         fmt(y),
                         fmt(clip_right),
-                        fmt(y + cell_height),
+                        fmt(bottom),
                         fmt(clip_left)
-                    ),
+                    )
+                };
+                page.clips.push(crate::ir::ClipPath {
+                    id: clip_id.clone(),
+                    d: clip_to(y + shown_height),
                     transform: IDENTITY,
                     fill_rule: "nonzero".into(),
                     parent_id: None,
@@ -8958,9 +8967,9 @@ impl Sheet {
                                 && block_height <= cell_height + 1e-8
                         });
                     if carry && !copied_clip {
-                        continuation
-                            .clips
-                            .push(page.clips.last().expect("cell text clip").clone());
+                        let mut clip = page.clips.last().expect("cell text clip").clone();
+                        clip.d = clip_to(y + cell_height);
+                        continuation.clips.push(clip);
                         copied_clip = true;
                     }
                     if crosses && !carry && top + line_height > bottom + 1e-8 {

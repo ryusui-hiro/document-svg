@@ -178,3 +178,28 @@ fn a_wrapped_line_does_not_start_with_a_closing_mark() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn a_wrapped_line_may_end_with_the_hyphen_of_a_word() {
+    let lines = |text: &str| {
+        let cells = r#"<xf><alignment wrapText="1"/></xf>"#;
+        let rows =
+            r#"<row r="1" ht="60" customHeight="1"><c r="A1" s="1" t="s"><v>0</v></c></row>"#;
+        let svg = sheet(rows, "", &[text], ["", "", "", cells, ""]);
+        svg.split("</tspan>")
+            .filter_map(|part| part.rsplit('>').next())
+            .filter(|line| !line.trim().is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    // As in Excel's own PDF files: 「C1-|03-03 and To-|Be.
+    assert_eq!(
+        lines("一二三四五六七八C1-03-03の結果"),
+        ["一二三四五六七八C1-", "03-03の結果"]
+    );
+    // The minus of a number stays with it.
+    assert_eq!(
+        lines("一二三四五六七八九 -1234の値"),
+        ["一二三四五六七八九", "-1234の値"]
+    );
+}
