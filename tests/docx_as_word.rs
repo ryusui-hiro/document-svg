@@ -4032,19 +4032,19 @@ fn a_header_is_found_by_any_prefix_of_the_relationships() {
 }
 
 #[test]
-fn digits_are_in_calibri_where_the_arabic_font_is_missing() {
-    let run = r#"<w:p><w:r><w:rPr><w:rFonts w:cs="B Zar"/><w:rtl/></w:rPr><w:t>ببب 1.5</w:t></w:r></w:p>"#;
-    let shown = |other: &str| {
-        let table = format!(
-            r#"<w:fonts xmlns:w="w"><w:font w:name="B Zar">{other}<w:charset w:val="B2"/></w:font></w:fonts>"#
+fn digits_are_in_the_latin_font_where_the_arabic_one_is_missing() {
+    let table = r#"<w:fonts xmlns:w="w"><w:font w:name="B Zar"><w:altName w:val="Courier New"/><w:charset w:val="B2"/></w:font></w:fonts>"#;
+    let shown = |fonts: &str| {
+        let run = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts {fonts}/><w:rtl/></w:rPr><w:t>ببب 1.5</w:t></w:r></w:p>"#
         );
-        arial_pages(run, &[("word/fontTable.xml", table.as_bytes())]).remove(0)
+        arial_pages(&run, &[("word/fontTable.xml", table.as_bytes())]).remove(0)
     };
-    let missing = shown("");
+    let missing = shown(r#"w:ascii="Georgia" w:cs="B Zar""#);
     let (before, _) = missing.split_once(">1.5<").unwrap();
     let (_, number) = before.rsplit_once("<tspan").unwrap();
-    assert!(number.contains("Calibri"), "{missing}");
-    // The font that the document names for it has digits of its own.
-    let other = shown(r#"<w:altName w:val="Arial"/>"#);
-    assert!(!other.contains("Calibri"), "{other}");
+    assert!(number.contains("Georgia"), "{missing}");
+    // That font has digits of its own.
+    let known = shown(r#"w:ascii="Georgia" w:cs="Courier New""#);
+    assert!(!known.contains("Georgia"), "{known}");
 }

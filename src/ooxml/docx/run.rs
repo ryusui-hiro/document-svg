@@ -839,8 +839,8 @@ impl Run {
         result
     }
 
-    /// The run in pieces, those of digits in Calibri, as Word shows them where
-    /// it lacks the font for complex scripts.
+    /// The run in pieces, those of digits in the font of Latin letters, as Word
+    /// shows them where it lacks the font for complex scripts.
     fn with_digits_apart(self) -> Vec<Self> {
         let characters = self.text.chars().collect::<Vec<_>>();
         let is_digit = |index: usize| (characters.get(index)).is_some_and(char::is_ascii_digit);
@@ -862,7 +862,7 @@ impl Run {
         let piece = |(number, text): (bool, String)| {
             let mut run = self.with_text(text);
             if number {
-                run.fonts.complex = Some("Calibri".to_owned());
+                run.fonts.complex.clone_from(&self.fonts.latin);
             }
             run
         };
@@ -875,7 +875,11 @@ impl Run {
     pub(super) fn by_font(self, theme: &Theme) -> Vec<Self> {
         let lacks_font =
             (self.fonts.complex.as_ref()).is_some_and(|font| theme.missing_complex.contains(font));
-        if self.look.complex == Some(true) && self.note.is_none() && lacks_font {
+        if self.look.complex == Some(true)
+            && self.note.is_none()
+            && lacks_font
+            && !self.fonts.settled(theme).missing
+        {
             return self.with_digits_apart();
         }
         let fonts = self.fonts.settled(theme);
