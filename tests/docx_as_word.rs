@@ -4030,3 +4030,21 @@ fn a_header_is_found_by_any_prefix_of_the_relationships() {
     .remove(0);
     assert!(svg.contains("above"), "{svg}");
 }
+
+#[test]
+fn digits_are_in_calibri_where_the_arabic_font_is_missing() {
+    let run = r#"<w:p><w:r><w:rPr><w:rFonts w:cs="B Zar"/><w:rtl/></w:rPr><w:t>ببب 1.5</w:t></w:r></w:p>"#;
+    let shown = |other: &str| {
+        let table = format!(
+            r#"<w:fonts xmlns:w="w"><w:font w:name="B Zar">{other}<w:charset w:val="B2"/></w:font></w:fonts>"#
+        );
+        arial_pages(run, &[("word/fontTable.xml", table.as_bytes())]).remove(0)
+    };
+    let missing = shown("");
+    let (before, _) = missing.split_once(">1.5<").unwrap();
+    let (_, number) = before.rsplit_once("<tspan").unwrap();
+    assert!(number.contains("Calibri"), "{missing}");
+    // The font that the document names for it has digits of its own.
+    let other = shown(r#"<w:altName w:val="Arial"/>"#);
+    assert!(!other.contains("Calibri"), "{other}");
+}

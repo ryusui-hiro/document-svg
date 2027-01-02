@@ -839,10 +839,45 @@ impl Run {
         result
     }
 
+    /// The run in pieces, those of digits in Calibri, as Word shows them where
+    /// it lacks the font for complex scripts.
+    fn with_digits_apart(self) -> Vec<Self> {
+        let characters = self.text.chars().collect::<Vec<_>>();
+        let is_digit = |index: usize| (characters.get(index)).is_some_and(char::is_ascii_digit);
+        let mut pieces = Vec::<(bool, String)>::new();
+        for (index, &character) in characters.iter().enumerate() {
+            let number = is_digit(index)
+                || matches!(character, '.' | ',')
+                    && index > 0
+                    && is_digit(index - 1)
+                    && is_digit(index + 1);
+            match pieces.last_mut() {
+                Some((last, text)) if *last == number => text.push(character),
+                _ => pieces.push((number, character.into())),
+            }
+        }
+        if !pieces.iter().any(|(number, _)| *number) {
+            return vec![self];
+        }
+        let piece = |(number, text): (bool, String)| {
+            let mut run = self.with_text(text);
+            if number {
+                run.fonts.complex = Some("Calibri".to_owned());
+            }
+            run
+        };
+        pieces.into_iter().map(piece).collect()
+    }
+
     /// The run in the pieces that one font each draws, or the run alone: those
     /// of ASCII, of other scripts, and of East Asian ones where the Latin
     /// font would draw these too.
     pub(super) fn by_font(self, theme: &Theme) -> Vec<Self> {
+        let lacks_font =
+            (self.fonts.complex.as_ref()).is_some_and(|font| theme.missing_complex.contains(font));
+        if self.look.complex == Some(true) && self.note.is_none() && lacks_font {
+            return self.with_digits_apart();
+        }
         let fonts = self.fonts.settled(theme);
         let beyond = fonts.beyond_ascii.is_some() && fonts.beyond_ascii != fonts.latin;
         let doubles = fonts.east_asian.is_some()

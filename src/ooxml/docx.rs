@@ -320,6 +320,7 @@ fn theme<R: Read + Seek>(
         let fonts = other_font_names(&xml, max_events)?;
         theme.other_names = fonts.other_names;
         theme.device_fonts = fonts.device_fonts;
+        theme.missing_complex = fonts.missing_complex;
     }
     if let Some(script) = settings.east_asian_script {
         theme.use_east_asian_fonts(script);
@@ -367,10 +368,11 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                 // Arabic and Hebrew.
                 b"charset"
                     if matches!(attribute(&start, b"val").as_deref(), Some("B1" | "B2"))
-                        && !is_known(&font) =>
+                        && !is_known(&font)
+                        && !table.other_names.contains_key(&font) =>
                 {
-                    let other = table.other_names.entry(font.clone());
-                    other.or_insert_with(|| "Arial".to_owned());
+                    (table.other_names).insert(font.clone(), "Arial".to_owned());
+                    table.missing_complex.insert(font.clone());
                 }
                 b"charset" if attribute(&start, b"val").as_deref() == Some("86") => {
                     if !is_known(&font) || is_gone(&plain_name(&font)) {
@@ -409,6 +411,8 @@ struct FontTable {
     /// Those of a printer, those with signs, and those that it tells nothing
     /// of the look of.
     device_fonts: HashSet<String>,
+    /// Those for Arabic and Hebrew that the computer lacks.
+    missing_complex: HashSet<String>,
 }
 
 /// The properties that someone gave the document, by their names in lower
