@@ -972,10 +972,9 @@ impl FontMetrics {
                     && text.chars().all(|character| self.holds(character))))
     }
 
-    /// Whether the widths of joined Arabic letters are known: in this font, or
-    /// in the one that Office shows where it is missing.
+    /// Whether the widths of its joined Arabic letters are known.
     pub(crate) fn knows_arabic(self) -> bool {
-        self.latin.is_none() || self.latin_holds('\u{fe91}')
+        self.latin_holds('\u{fe91}')
     }
 
     /// Whether the letters of another font have to be drawn much narrower or
