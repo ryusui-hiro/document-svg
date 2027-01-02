@@ -41,8 +41,9 @@ struct Face {
     /// The ascent, the descent and the external leading of a line.
     line: (f64, f64, f64),
     units: f64,
-    /// How much closer or further apart kerning sets a pair.
-    pairs: HashMap<(char, char), f64>,
+    /// How much closer or further apart kerning sets a pair, where that is
+    /// known.
+    pairs: Option<HashMap<(char, char), f64>>,
 }
 
 /// The faces of one font: regular, bold, italic and bold italic.
@@ -95,7 +96,7 @@ impl Face {
                 .collect(),
             line: (next(), next(), next()),
             units,
-            pairs: HashMap::new(),
+            pairs: None,
         }
     }
 
@@ -162,7 +163,7 @@ impl Face {
             others,
             line,
             units,
-            pairs: HashMap::new(),
+            pairs: None,
         })
     }
 
@@ -247,7 +248,7 @@ static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
             .collect::<HashMap<_, _>>();
         for style in styles.chars().filter_map(|style| "rbiz".find(style)) {
             if let Some(face) = &mut fonts.families[family].faces[style] {
-                face.pairs.clone_from(&pairs);
+                face.pairs = Some(pairs.clone());
             }
         }
     }
@@ -791,6 +792,9 @@ pub(crate) struct FontMetrics {
     japanese: Option<Metrics>,
     bold: bool,
     italic: bool,
+    /// A font that is not known, and heavy by its name: Office shows the bold
+    /// face of another in its place.
+    heavy: bool,
     /// The font of the Latin letters, where the document holds it itself.
     held: Option<usize>,
 }
@@ -825,6 +829,9 @@ impl FontMetrics {
                 .or_else(|| names.flatten().find(east_asian)),
             bold: false,
             italic: false,
+            heavy: latin.is_none()
+                && weight_of(font_family.split(',').next().unwrap_or_default())
+                    .is_some_and(|weight| weight >= 600),
             held: HELD.with_borrow(|fonts| {
                 if fonts.is_empty() {
                     return None;
@@ -891,9 +898,11 @@ impl FontMetrics {
             Some(Metrics::EastAsian) if wide && is_wide_symbol(character) => return 1.0,
             Some(Metrics::EastAsian) => return general,
             // Office shows Calibri where a font is missing.
-            None if !wide => {
-                MISSING.and_then(|family| family.face(self.bold, self.italic).advance(character))
-            }
+            None if !wide => MISSING.and_then(|family| {
+                family
+                    .face(self.bold || self.heavy, self.italic)
+                    .advance(character)
+            }),
             None => return borrowed_sign(character).unwrap_or(general),
         };
         let known = known.or_else(|| {
@@ -978,9 +987,25 @@ impl FontMetrics {
         match self.latin {
             Some(Metrics::Known(family)) => family.with(|family| {
                 let face = family.face(self.bold, self.italic);
-                face.pairs.get(&(first, second)).copied().unwrap_or(0.0)
+                let pairs = face.pairs.as_ref();
+                pairs
+                    .and_then(|pairs| pairs.get(&(first, second)).copied())
+                    .unwrap_or(0.0)
             }),
             _ => 0.0,
+        }
+    }
+
+    /// Whether the pairs of letters that the Latin font kerns are known, or that
+    /// it has none.
+    pub(crate) fn knows_pairs(self) -> bool {
+        match self.latin {
+            Some(Metrics::Known(family)) => family.with(|family| {
+                let face = family.face(self.bold, self.italic);
+                family.east_asian || face.pairs.is_some()
+            }),
+            Some(Metrics::EastAsian) => true,
+            None => false,
         }
     }
 
@@ -1133,6 +1158,22 @@ mod tests {
         text.chars()
             .map(|character| metrics.advance(character))
             .sum()
+    }
+
+    #[test]
+    fn signs_of_tahoma_are_as_wide_as_in_office() {
+        // These had been guessed from Arial, and broke lines too early.
+        let near = |text: &str, wanted: f64| (width("Tahoma", text) - wanted).abs() < 0.001;
+        assert!(near(",", 0.303) && near("-", 0.363) && near(")", 0.383));
+        assert!(near(", ", 0.616));
+    }
+
+    #[test]
+    fn an_unknown_heavy_font_is_as_wide_as_a_bold_one() {
+        let bold = |family: &str| FontMetrics::of(family).bold(true).width("Help");
+        let regular = |family: &str| FontMetrics::of(family).width("Help");
+        assert_eq!(regular("Bahnschrift SemiBold"), bold("Calibri"));
+        assert_eq!(regular("Bahnschrift"), regular("Calibri"));
     }
 
     #[test]

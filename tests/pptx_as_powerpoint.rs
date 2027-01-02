@@ -1218,6 +1218,30 @@ fn a_placeholder_takes_the_picture_and_the_shadow_of_its_layout() {
 }
 
 #[test]
+fn pairs_of_letters_are_kerned_from_the_size_on_that_the_slide_names() {
+    let width = |kern: &str, spacing: &str| {
+        let body = format!(
+            r#"<a:bodyPr lIns="0" tIns="0" rIns="0" bIns="0"/><a:p><a:r><a:rPr sz="2000" {kern} {spacing}><a:latin typeface="Calibri"/></a:rPr><a:t>Te</a:t></a:r><a:r><a:rPr sz="2000"/><a:t>.</a:t></a:r></a:p>"#
+        );
+        let svg = slide(&shape([100.0, 100.0, 300.0, 40.0], "", &body));
+        let end = svg.find(">Te</tspan>").unwrap();
+        let run = &svg[svg[..end].rfind("<tspan").unwrap()..end];
+        attribute(run, "textLength").map_or_else(
+            || attribute(run, "x").unwrap(),
+            |length| format!("{:.2}", length.parse::<f64>().unwrap()),
+        )
+    };
+    // A T and an e of Calibri are 19.7 points wide, and stand 1.78 closer.
+    assert_eq!(width(r#"kern="2400""#, ""), "19.70");
+    assert_eq!(width(r#"kern="2000""#, ""), "17.92");
+    // Where nothing is said of it, and where no size is too small.
+    assert_eq!(width("", ""), "17.92");
+    assert_eq!(width(r#"kern="0""#, ""), "17.92");
+    // The places of letters that are set apart have it too.
+    assert!(width("", r#"spc="100""#).starts_with("100 108.9"));
+}
+
+#[test]
 fn text_in_a_font_that_is_missing_keeps_its_width_and_its_kind() {
     let run = |latin: &str, text: &str| {
         format!(

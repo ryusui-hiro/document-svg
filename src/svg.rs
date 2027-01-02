@@ -1156,6 +1156,8 @@ fn write_node<W: Write>(
                     .filter(|_| run.glyph_x_offsets.is_empty())
                     // What follows a space has a place of its own.
                     .filter(|_| starts.is_none() || !run.text.trim().is_empty())
+                    // A dot stretched to the width of another is an ellipse.
+                    .filter(|_| !is_one_sign(&run.text))
                 {
                     write!(
                         output,
@@ -1757,6 +1759,15 @@ fn write_stroke_attributes<W: Write>(
         )?;
     }
     Ok(())
+}
+
+/// Whether the text is a bullet or another sign of its own.
+fn is_one_sign(text: &str) -> bool {
+    let mut characters = text.trim().chars();
+    characters
+        .next()
+        .is_some_and(|first| !first.is_alphanumeric())
+        && characters.next().is_none()
 }
 
 /// Whether a run says where each of its characters goes.
@@ -2862,6 +2873,19 @@ mod tests {
         assert_eq!(whole.len(), 1, "{whole:?}");
         let other: Vec<String> = written("Arial, sans-serif", "H19");
         assert_eq!(other.len(), 1, "{other:?}");
+    }
+
+    #[test]
+    fn a_sign_of_its_own_is_not_stretched() {
+        for (text, one) in [
+            ("•", true),
+            (" ● ", true),
+            ("••", false),
+            ("a", false),
+            ("", false),
+        ] {
+            assert_eq!(is_one_sign(text), one, "{text}");
+        }
     }
 
     #[test]
