@@ -1643,6 +1643,43 @@ fn spaces_before_the_next_tab_do_not_move_text_at_a_tab_in_the_middle() {
 }
 
 #[test]
+fn the_grid_of_a_table_with_gaps_holds_those_gaps() {
+    let cell = |text: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr>{}</w:tc>"#,
+            paragraph(text)
+        )
+    };
+    // Word wrote the widths that it came to: 15 twips at each side of a cell,
+    // twice that at the edges, and the margins of 10.
+    let long = "a ".repeat(200);
+    let body = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblCellSpacing w:w="15" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="400"/><w:gridCol w:w="5600"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#,
+        cell("first"),
+        cell(&long)
+    );
+    let svg = &arial_pages(&body, &[])[0];
+    let first = position(svg, "first").0;
+    let second = svg
+        .split("<text ")
+        .find(|text| text.contains(">a a a"))
+        .unwrap();
+    let second = attribute(second, "x").unwrap().parse::<f64>().unwrap();
+    assert!(close(second - first, 20.0 - 0.75), "{first} {second}");
+}
+
+#[test]
+fn an_emoji_makes_its_line_taller() {
+    let next = |text: &str| {
+        let body = paragraph(text) + &paragraph("next");
+        position_of(&arial_pages(&body, &[])[0], "next")
+    };
+    // Segoe UI Symbol takes 1.33 ems, and Arial 1.15.
+    let taller = next("\u{1f582}") - next("x");
+    assert!(close(taller, 1.8), "{taller}");
+}
+
+#[test]
 fn a_sign_of_a_symbol_font_that_is_not_there_makes_its_line_taller() {
     let sign = |font: &str| {
         let sign = format!(
