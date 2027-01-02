@@ -99,9 +99,31 @@ impl Layout<'_> {
             .collect::<Vec<_>>();
         let columns = self.columns(table, &rows, count, grid, (given, room));
         let widths = share_out(&columns, given, room);
+        // Word writes the widths of the columns with their gaps.
+        let gap = table.spacing.unwrap_or(0.0);
+        let grid = grid.map(|grid| {
+            let last = count - 1;
+            (grid.iter().enumerate())
+                .map(|(column, width)| {
+                    let edges = f64::from(u8::from(column == 0) + u8::from(column == last));
+                    (width - gap * (2.0 + edges)).max(0.0)
+                })
+                .collect::<Vec<_>>()
+        });
         match grid {
-            Some(grid) if is_result(grid, &widths, &columns, given.unwrap_or(room)) => {
-                grid.to_vec()
+            // What the cells ask for needs no measuring.
+            _ if gap > 0.0
+                && (columns.iter()).all(|column| matches!(column.wish, Wish::Points(_))) =>
+            {
+                widths
+            }
+            Some(mut grid) if is_result(&grid, &widths, &columns, given.unwrap_or(room)) => {
+                if let Some(given) = given.filter(|_| gap > 0.0) {
+                    // They can add up to some more than the table asks for.
+                    let share = given / grid.iter().sum::<f64>().max(1.0);
+                    grid.iter_mut().for_each(|width| *width *= share);
+                }
+                grid
             }
             _ => widths,
         }

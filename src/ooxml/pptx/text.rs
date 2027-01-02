@@ -924,7 +924,7 @@ impl<'a> Wrapper<'a> {
         };
         let spaces = self.spaces.iter().map(|space| space.width).sum::<f64>();
         // Widths are added up in the order of the text: allow for rounding.
-        let limit = self.width * self.kerning + 0.01;
+        let limit = self.width * self.kerning + 0.002;
         if needed <= limit {
             if self.position + spaces + needed > limit && !self.line_is_empty() {
                 self.new_line();

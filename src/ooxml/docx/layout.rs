@@ -5425,7 +5425,8 @@ impl Layout<'_> {
         let style = &paragraph.style;
         let indents =
             style.left_indent.unwrap_or(0.0).max(0.0) + style.right_indent.unwrap_or(0.0).max(0.0);
-        let first = style.first_line_indent.unwrap_or(0.0);
+        // Word leaves out how far a first line stands in.
+        let first = style.first_line_indent.unwrap_or(0.0).min(0.0);
         indents + self.glyphs(&paragraph.runs, paragraph).widest_word(first)
     }
 

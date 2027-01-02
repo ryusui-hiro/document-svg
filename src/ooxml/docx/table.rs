@@ -318,10 +318,9 @@ impl Layout<'_> {
         if self.settings.compatibility_mode < 15 {
             return 0.0;
         }
-        table
-            .borders
-            .left
-            .as_ref()
+        let first = table.rows.first().and_then(|row| row.cells.first());
+        (first.and_then(|cell| cell.borders.left.as_ref()))
+            .or(table.borders.left.as_ref())
             .and_then(Option::as_ref)
             .map_or(0.0, |line| line.extent() / 2.0)
     }

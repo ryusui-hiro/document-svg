@@ -1137,6 +1137,15 @@ impl Run {
             run.fonts.latin = Some("Arial".to_owned());
             return run.reach(false, stands);
         }
+        if ('\u{1f000}'..='\u{1ffff}').contains(&character)
+            && !self.fonts.latin.as_deref().is_some_and(has_pictures)
+        {
+            // An emoji comes from a font that is taller than most.
+            let mut run = self.with_text(character);
+            run.fonts.latin = Some("Segoe UI Symbol".to_owned());
+            run.fonts.missing = false;
+            return run.reach(false, stands);
+        }
         if ('\u{f020}'..='\u{f0ff}').contains(&character)
             && !self.fonts.latin.as_deref().is_some_and(is_symbol_font)
         {

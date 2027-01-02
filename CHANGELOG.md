@@ -48,6 +48,10 @@
   - A level of a list that is not to start anew after every level before it (`<w:lvlRestart>`) goes on counting. Its items began at 1 again.
   - List numbers in capitals (`w:caps`) are in capitals, hidden ones (`w:vanish`) are hidden, and a list can start at 0.
   - A header that repeats a heading (`STYLEREF`) finds its style where Word has written all the names of it in the field.
+- The columns of tables with gaps between their cells (`<w:tblCellSpacing>`) are as wide as in Word where the file holds the widths that Word came to. The gaps counted twice.
+- The indent of a first line does not make a column of a Word table wider. Word breaks the words of such a line instead.
+- Text in Trebuchet MS, Lucida Sans Unicode, Impact and Andale Mono has the widths and the line height of those fonts. It had those of Calibri.
+- A line with an emoji in a Word document is as tall as the font that Word takes the emoji from.
 - Theme colours with a tint, a shade or a change of light are the very ones that Office shows. Most were one or two steps of 255 beside them, such as `#808080` for `#7F7F7F`. Excel's cells, the shapes of all three programs and the text effects of Word each have their own way to count, which docsvg now follows.
 - Word 2010 and older documents that set punctuation closer set spaces closer by a fifth at most to take one more word. It was a quarter.
 - Bold Meiryo and Microsoft YaHei, slanted bold Georgia, DengXian Light, STKaiti and Arial Nova have the widths that Office gives them.
