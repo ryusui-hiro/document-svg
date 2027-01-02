@@ -794,6 +794,7 @@ impl Default for Styles {
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
                 look: Look {
                     kerning: Some(1.0),
+                    complex_size: Some(12.0),
                     ..Look::default()
                 },
                 ..ParagraphStyle::default()
@@ -1129,6 +1130,9 @@ pub(super) struct NumberLevel {
     pub(super) back: f64,
     /// `<w:lvlPicBulletId>`.
     picture: Option<String>,
+    /// `<w:lvlRestart>`: a number counts anew after one of this many levels
+    /// from the first. Without it, it does after one of any level before it.
+    restart: Option<usize>,
 }
 
 impl Default for NumberLevel {
@@ -1145,6 +1149,7 @@ impl Default for NumberLevel {
             suffix: "\t",
             back: 0.0,
             picture: None,
+            restart: None,
         }
     }
 }
@@ -1249,7 +1254,7 @@ impl Numbering {
                         b"start" => {
                             if let Some((_, level)) = level.as_mut() {
                                 level.start =
-                                    parse_i64(attribute(&start, b"val"), 1).max(1) as usize;
+                                    parse_i64(attribute(&start, b"val"), 1).max(0) as usize;
                             }
                         }
                         b"numFmt" => {
@@ -1295,6 +1300,12 @@ impl Numbering {
                                     Some("right" | "end") => 1.0,
                                     _ => 0.0,
                                 };
+                            }
+                        }
+                        b"lvlRestart" => {
+                            if let Some((_, level)) = level.as_mut() {
+                                level.restart =
+                                    attribute(&start, b"val").and_then(|value| value.parse().ok());
                             }
                         }
                         b"suff" => {
@@ -1431,14 +1442,19 @@ impl Numbering {
         {
             counters
                 .values
-                .insert((list.clone(), level), start.saturating_sub(1));
+                .insert((list.clone(), level), start.wrapping_sub(1));
         }
         let counters = &mut counters.values;
-        counters.retain(|(id, item_level), _| id != list || *item_level <= level);
+        counters.retain(|(id, item_level), _| {
+            let restart = self
+                .level(number_id, *item_level)
+                .and_then(|item| item.restart);
+            id != list || *item_level <= level || restart.is_some_and(|levels| level >= levels)
+        });
         let counter = counters
             .entry((list.clone(), level))
-            .or_insert(specification.start.saturating_sub(1));
-        *counter += 1;
+            .or_insert(specification.start.wrapping_sub(1));
+        *counter = counter.wrapping_add(1);
         if specification.format == "bullet" {
             return Some(symbol_font_bullet(
                 specification.font.as_deref(),

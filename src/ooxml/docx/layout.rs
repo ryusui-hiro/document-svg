@@ -292,6 +292,11 @@ impl Buffer {
         self.nodes.is_empty()
     }
 
+    /// Whether it has no paragraphs, not even empty ones.
+    pub(super) fn has_no_pieces(&self) -> bool {
+        self.marks.is_empty()
+    }
+
     /// How tall the first piece is.
     pub(super) fn first_height(&self) -> f64 {
         self.marks
@@ -522,6 +527,9 @@ pub(super) struct Layout<'a> {
     /// The number of the note being laid out.
     current_note: String,
     page_offset: isize,
+    /// The number that the pages are to be counted from, for a section that
+    /// starts on this page, and how much stands above it.
+    counts_from: Option<(usize, usize)>,
     /// Whether the first sheet of the document is an even one, because its
     /// pages are numbered from an even number.
     starts_even: bool,
@@ -776,6 +784,7 @@ fn lay_out(
             .setup
             .number_start
             .is_some_and(|start| start.is_multiple_of(2)),
+        counts_from: None,
         page_offset: first.setup.number_start.map_or(0, |start| {
             isize::try_from(start).unwrap_or(0).saturating_sub(1)
         }),
@@ -1577,6 +1586,9 @@ impl Layout<'_> {
             self.mirror_margins();
             self.story_references.clone_from(story_references);
             self.columns = self.section_columns();
+            if let Some(start) = setup.number_start {
+                self.counts_from = Some((start, self.page.nodes.len()));
+            }
             self.column = 0;
             self.column_top = self.y;
             self.column_bottom = self.body.1;
@@ -1699,6 +1711,15 @@ impl Layout<'_> {
         }
         self.page.warnings.clone_from(&self.warnings);
         let next_number = self.page.number + 1;
+        if let Some((start, nodes)) = self.counts_from.take() {
+            // The page that the section starts on has its number, though it
+            // shows that of the section before. Where nothing of it found
+            // room there, it starts on the next page.
+            let first = self.page.number + usize::from(self.page.nodes.len() <= nodes);
+            self.page_offset = isize::try_from(start)
+                .unwrap_or(0)
+                .saturating_sub(isize::try_from(first).unwrap_or(0));
+        }
         let finished = std::mem::replace(
             &mut self.page,
             Page::new(
@@ -2392,7 +2413,7 @@ impl Layout<'_> {
         let mut heights = Vec::new();
         let mut at = 0usize;
         loop {
-            let room = line_room(style, width, at == 0, self.settings);
+            let room = line_room(style, width, glyphs.is_first(at), self.settings);
             let (line, next) = glyphs.line(at, &room);
             let (height, _, extra) = self.line_size(&glyphs, &line, paragraph);
             heights.push((height, extra, note_references(&glyphs, &line, self)));
@@ -2931,7 +2952,7 @@ impl Layout<'_> {
                     self.y,
                     (first_height + after, first_height + after, first_height),
                     self.text_span(style),
-                    glyphs.is_without_text(),
+                    glyphs.is_without_text(0),
                     0.0,
                 )
                 .0;
@@ -3056,7 +3077,7 @@ impl Layout<'_> {
                         } else {
                             0.0
                         };
-                    let over = |foot: f64| foot + notes > self.bottom() + 0.01;
+                    let over = |foot: f64| foot + notes > self.bottom() + 0.002;
                     // A page break without any text goes past the foot, though on a
                     // page that is quite full it stands on the next one, which
                     // stays empty.
@@ -3190,7 +3211,7 @@ impl Layout<'_> {
         let mut at = at;
         loop {
             let (mut top, mut place) = (y, span);
-            let mut room = line_room(style, place.1, at == 0, self.settings);
+            let mut room = line_room(style, place.1, glyphs.is_first(at), self.settings);
             room.width += self.region.slack;
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
@@ -3199,7 +3220,7 @@ impl Layout<'_> {
                     y,
                     (size.0, size.0 - size.2, size.0 - size.2),
                     span,
-                    glyphs.is_without_text(),
+                    glyphs.is_without_text(at),
                     span.1 - room.width + glyphs.word_from(at),
                 );
                 if free_y != y || spans[0] != span {
@@ -3208,7 +3229,7 @@ impl Layout<'_> {
                     // last piece is the one that the code below ends with.
                     for (index, free) in spans.iter().enumerate() {
                         place = *free;
-                        room = line_room(style, place.1, at == 0, self.settings);
+                        room = line_room(style, place.1, glyphs.is_first(at), self.settings);
                         room.start += place.0 - span.0;
                         room.width += self.region.slack;
                         (line, next) = glyphs.line(at, &room);
@@ -5441,7 +5462,14 @@ impl Layout<'_> {
             .as_ref()
             .unwrap_or(&paragraph.mark)
             .with_text(format!("{marker}{suffix}"));
+        if number.hidden {
+            // It is counted, but takes no room.
+            return paragraph.runs.clone();
+        }
         number.is_number = true;
+        if number.capitals {
+            number.text = number.text.to_uppercase();
+        }
         // A bullet like “·” is no letter of ASCII, so the other font draws it.
         if let Some(font) = &number.fonts.beyond_ascii
             && is_symbol_font(font)

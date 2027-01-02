@@ -22,6 +22,34 @@
 - The header and the footer of Word files that programs write with other XML prefixes, such as Python's ElementTree, are drawn. They were left out without a word.
 - The number of a footnote is drawn where it stands in a table, and a first line that hangs by less than a tenth of a point has its tab stop.
 - En spaces, which fill the empty fields of Word forms, are as wide as in Word. They had little more than half of their width, and the boxes around such fields were as small.
+- Text in Work Sans, Montserrat, Lato, Nunito, Raleway, Merriweather, Playfair Display, Inter, Oswald, PT Sans, Ubuntu, Source Sans 3 and Noto Serif is as wide as Office sets it, with the pairs of letters that these fonts set closer, also where a letter has an accent.
+- Raised and lowered text in Word documents has the size that its font asks for: three fifths in Aptos, Palatino Linotype, the Noto fonts and most fonts of Google, where it had 65 percent, and it stands as high as in Word in Calibri and Palatino Linotype.
+- Tables in Word documents:
+  - Merged cells of a floating table have no lines between their rows, and close at the foot of a page where a row beside them goes on to the next one. What is left of such a row is as high as the row asks to be.
+  - A table whose cells all ask for a width of no points has the columns of its grid, and a column that asks for a width keeps it beside one that asks for none.
+  - A cell without a line of its own that stands under several cells has room for the lines of those.
+  - A table in a web page that is stored in a document, with cells that share their lines, reaches out of the margin as in Word.
+- The text after the number of a list item stands at a tab stop that the number reaches right up to, as `1.` does in Times New Roman with the stop that older Word files set. It went on to the next one.
+- A paragraph that ends beside a picture, with a line break and no more text, ends there. It took a line below the picture, and could take the picture's title to the next page.
+- Text in the header or the footer of a Word document that repeats a heading of the page (`STYLEREF`) is in the font of the document. It was in Arial.
+- More small differences from Word are gone. **Coordinates in the SVG change** for documents with these:
+  - The heading row of a table goes to the next page with a row of empty cells that does not fit, where it keeps with the next.
+  - In documents of Word 2010 and older, text goes on behind a tab whose stop is past the right indent of its paragraph.
+  - Space that two paragraphs of a style leave out between them still counts against the space that the lower one asks for.
+  - Arabic and Hebrew text whose file gives no size for it (`w:szCs`) has 10 points.
+  - Cells of a table that asks for no room between them (`<w:tblCellSpacing w:w="0"/>`) have lines of their own, above and below each other.
+  - Up to Word 2010, a table reaches out of the text by the margins of the cells of its first row, where they have margins of their own.
+  - Text behind a page break that starts its paragraph stands where the first line does.
+  - In equations, a superscript in a root or under a fraction line is raised less, a minus after a sign and a space belongs to what follows it, and `∑` within text and the braces around two or three lines have the width that Word gives them. A fraction keeps more room over a root, and rows of equations in which nothing hangs down stand closer. Brackets around a fraction with a `y` or a `p` below its line are no taller than others.
+  - Spaces between text at a tab in the middle and the next tab do not move that text, and the text behind them stands clear of them.
+  - A sign of a symbol font that the computer lacks (`<w:sym>` in Monotype Sorts) makes its line as tall as in Word, and one within other text does not.
+- Numbers in Word documents that were others than in Word:
+  - Pages are counted anew from the page that a section starts on, also where it starts in the middle of it (`<w:pgNumType w:start="1"/>` in a continuous section).
+  - A level of a list that is not to start anew after every level before it (`<w:lvlRestart>`) goes on counting. Its items began at 1 again.
+  - List numbers in capitals (`w:caps`) are in capitals, hidden ones (`w:vanish`) are hidden, and a list can start at 0.
+  - A header that repeats a heading (`STYLEREF`) finds its style where Word has written all the names of it in the field.
+- Theme colours with a tint, a shade or a change of light are the very ones that Office shows. Most were one or two steps of 255 beside them, such as `#808080` for `#7F7F7F`. Excel's cells, the shapes of all three programs and the text effects of Word each have their own way to count, which docsvg now follows.
+- Word 2010 and older documents that set punctuation closer set spaces closer by a fifth at most to take one more word. It was a quarter.
 - Bold Meiryo and Microsoft YaHei, slanted bold Georgia, DengXian Light, STKaiti and Arial Nova have the widths that Office gives them.
 - On Linux computers with the IPA fonts, text in ＭＳ Ｐゴシック, ＭＳ Ｐ明朝 and the HGP fonts is shown in IPAPGothic or IPAPMincho where the Noto fonts are missing. Brackets lay over the character after them.
 - Brackets in ＭＳ Ｐゴシック, ＭＳ Ｐ明朝 and the HGP fonts can be read on computers without these fonts. `「` and `（` stood half under the character after them, in browsers and in PNG files. The SVG now asks for the narrow shapes of the font that is shown (`font-feature-settings:'palt'`), and PNG output moves the characters to match.

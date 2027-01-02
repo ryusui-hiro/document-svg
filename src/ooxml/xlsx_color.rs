@@ -190,48 +190,92 @@ pub(super) fn mix(under: &str, over: &str, share: f64) -> String {
 }
 
 /// Excel's tint: towards black for a negative value, towards white for a
-/// positive one, in lightness.
+/// positive one, in lightness. Excel counts hue, lightness and saturation in
+/// whole steps of 240, as Windows does, so that its colours can be a step or
+/// two beside those of exact arithmetic.
 fn apply_tint(hex: &str, tint: f64) -> String {
+    const STEPS: i32 = 240;
     let channel = |index: usize| {
-        u8::from_str_radix(hex.get(1 + index * 2..3 + index * 2).unwrap_or("00"), 16).unwrap_or(0)
-            as f64
-            / 255.0
+        let digits = hex.get(1 + index * 2..3 + index * 2).unwrap_or("00");
+        i32::from(u8::from_str_radix(digits, 16).unwrap_or(0))
     };
-    let (r, g, b) = (channel(0), channel(1), channel(2));
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let mut lightness = (max + min) / 2.0;
-    let delta = max - min;
-    let saturation = if delta == 0.0 {
-        0.0
+    let (red, green, blue) = (channel(0), channel(1), channel(2));
+    let (max, min) = (red.max(green).max(blue), red.min(green).min(blue));
+    let (sum, delta) = (max + min, max - min);
+    let lightness = (sum * STEPS + 255) / 510;
+    // Each part is cut to a whole step of its own.
+    #[allow(clippy::cast_possible_truncation)]
+    let part_of = |steps: i32, share: f64| (f64::from(steps) * share.clamp(0.0, 1.0) + 1e-6) as i32;
+    let tinted = if tint < 0.0 {
+        part_of(lightness, 1.0 + tint)
     } else {
-        delta / (1.0 - (2.0 * lightness - 1.0).abs())
+        part_of(lightness, 1.0 - tint) + STEPS - part_of(STEPS, 1.0 - tint)
     };
-    let hue = if delta == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * (((g - b) / delta).rem_euclid(6.0))
-    } else if max == g {
-        60.0 * ((b - r) / delta + 2.0)
-    } else {
-        60.0 * ((r - g) / delta + 4.0)
-    };
-    lightness = if tint < 0.0 {
-        lightness * (1.0 + tint)
-    } else {
-        lightness * (1.0 - tint) + tint
+    let byte = |value: i32| (value * 255 + STEPS / 2) / STEPS;
+    if delta == 0 {
+        let gray = byte(tinted);
+        return format!("#{gray:02X}{gray:02X}{gray:02X}");
     }
-    .clamp(0.0, 1.0);
-    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
-    let x = chroma * (1.0 - ((hue / 60.0).rem_euclid(2.0) - 1.0).abs());
-    let m = lightness - chroma / 2.0;
-    let (r, g, b) = match hue as u32 / 60 {
-        0 => (chroma, x, 0.0),
-        1 => (x, chroma, 0.0),
-        2 => (0.0, chroma, x),
-        3 => (0.0, x, chroma),
-        4 => (x, 0.0, chroma),
-        _ => (chroma, 0.0, x),
+    let whole = if lightness <= STEPS / 2 {
+        sum
+    } else {
+        510 - sum
     };
-    let byte = |value: f64| ((value + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    format!("#{:02X}{:02X}{:02X}", byte(r), byte(g), byte(b))
+    let saturation = (delta * STEPS + whole / 2) / whole;
+    let part = |value: i32| ((max - value) * (STEPS / 6) + delta / 2) / delta;
+    let hue = if red == max {
+        part(blue) - part(green)
+    } else if green == max {
+        STEPS / 3 + part(red) - part(blue)
+    } else {
+        2 * STEPS / 3 + part(green) - part(red)
+    };
+    let high = if tinted <= STEPS / 2 {
+        (tinted * (STEPS + saturation) + STEPS / 2) / STEPS
+    } else {
+        tinted + saturation - (tinted * saturation + STEPS / 2) / STEPS
+    };
+    let low = 2 * tinted - high;
+    let sixth = STEPS / 6;
+    let shown = |turn: i32| {
+        let at = (hue + turn).rem_euclid(STEPS);
+        let value = if at < sixth {
+            low + ((high - low) * at + sixth / 2) / sixth
+        } else if at < STEPS / 2 {
+            high
+        } else if at < 2 * STEPS / 3 {
+            low + ((high - low) * (2 * STEPS / 3 - at) + sixth / 2) / sixth
+        } else {
+            low
+        };
+        byte(value).clamp(0, 255)
+    };
+    format!(
+        "#{:02X}{:02X}{:02X}",
+        shown(STEPS / 3),
+        shown(0),
+        shown(-STEPS / 3)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tints_are_counted_in_steps_as_in_excel() {
+        for (color, tint, shown) in [
+            ("#1F497D", 0.799_981_688_894_314, "#C5D9F1"),
+            ("#4F81BD", 0.599_993_896_298_104, "#B8CCE4"),
+            ("#C0504D", 0.399_975_585_192_419, "#DA9694"),
+            ("#EEECE1", -0.099_978_637_043_366, "#DDD9C4"),
+            ("#F4AF00", 0.599_993_896_298_104, "#FFE295"),
+            ("#4472C4", 0.799_981_688_894_314, "#D9E1F2"),
+            ("#4472C4", 0.8, "#D9E1F2"),
+            ("#000000", 0.249_977_111_117_893, "#404040"),
+            ("#FFFFFF", -0.499_984_740_745_262, "#808080"),
+        ] {
+            assert_eq!(apply_tint(color, tint), shown, "{color} {tint}");
+        }
+    }
 }

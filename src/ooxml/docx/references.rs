@@ -70,7 +70,9 @@ impl StyleField {
             Some(rest) => rest.split_once(quotes)?,
             None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
         };
-        let style = find(name.trim())?;
+        // Word writes the other names of a style behind its own.
+        let style =
+            find(name.trim()).or_else(|| name.split(',').find_map(|name| find(name.trim())))?;
         let mut field = Self {
             style,
             ..Self::default()

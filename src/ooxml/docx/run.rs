@@ -44,6 +44,34 @@ pub(super) struct Fonts {
     pub(super) prefers_east_asian: Option<bool>,
 }
 
+/// How large a font asks for its superscripts and subscripts, as a share of the
+/// size of the text.
+fn small_share(plain_name: &str) -> f64 {
+    const SMALLER: [&str; 16] = [
+        "aptos",
+        "inter",
+        "kreon",
+        "merriweather",
+        "montserrat",
+        "noto",
+        "nunito",
+        "oswald",
+        "palatinolinotype",
+        "playfairdisplay",
+        "poppins",
+        "raleway",
+        "sourcecodepro",
+        "sourcesans",
+        "sourceserif",
+        "worksans",
+    ];
+    if (SMALLER.iter()).any(|start| plain_name.starts_with(start)) {
+        0.6
+    } else {
+        0.65
+    }
+}
+
 /// A length rounded as Word rounds the sizes that it works out itself.
 fn half_points(length: f64) -> f64 {
     (length * 2.0).round() / 2.0
@@ -761,9 +789,8 @@ impl Run {
                 self.fonts.latin.clone_from(&self.fonts.complex);
                 self.fonts.beyond_ascii.clone_from(&self.fonts.complex);
             }
-            if let Some(size) = self.look.complex_size {
-                self.font_size = size;
-            }
+            // Word goes by no other size where none is given for such text.
+            self.font_size = self.look.complex_size.unwrap_or(10.0);
             self.bold = self.look.complex_bold.unwrap_or(false);
             self.italic = self.look.complex_italic.unwrap_or(false);
         }
@@ -1011,8 +1038,9 @@ impl Run {
     pub(super) fn raise(&mut self) {
         let name = self.font_family.split(',').next().unwrap_or_default();
         let share = match plain_name(name).as_str() {
-            "calibri" => 0.32,
-            "cambria" | "palatinolinotype" => 0.23,
+            "calibri" => 0.34,
+            "cambria" => 0.23,
+            "palatinolinotype" => 0.273,
             _ => 0.349,
         };
         self.baseline_shift += half_points(self.font_size * share);
@@ -1023,7 +1051,8 @@ impl Run {
     /// on a line as tall as before.
     fn shrink(&mut self) {
         let size = self.font_size;
-        self.font_size = half_points(size * 0.65);
+        let name = self.font_family.split(',').next().unwrap_or_default();
+        self.font_size = half_points(size * small_share(&plain_name(name)));
         self.shrunk = size - self.font_size;
     }
 
@@ -1107,6 +1136,19 @@ impl Run {
             let mut run = self.with_text(character);
             run.fonts.latin = Some("Arial".to_owned());
             return run.reach(false, stands);
+        }
+        if ('\u{f020}'..='\u{f0ff}').contains(&character)
+            && !self.fonts.latin.as_deref().is_some_and(is_symbol_font)
+        {
+            // A sign of a symbol font that the computer lacks makes its line
+            // as tall as Arial Unicode MS, in which Word looks for it.
+            if (self.fonts.latin.as_deref()).is_some_and(|font| !is_known(font)) {
+                let size = self.font_size + self.shrunk;
+                let (above, below) = (1.069 * size, 0.271 * size);
+                let offset = self.raised - stands.offset(above, below);
+                return ((above + offset).max(0.0), (below - offset).max(0.0));
+            }
+            return self.reach(false, stands);
         }
         self.reach(self.fonts.draws_east_asian(character), stands)
     }

@@ -6,7 +6,7 @@
 
 use super::layout::{Kind, Layout};
 use super::model::{Block, OBJECT, Table, TableCell, TableRow, TableWidth, TextFlow};
-use super::table::{cell_margins, table_margins};
+use super::table::{cell_margins, edge_margins};
 
 /// How close the widths kept in the file have to be to the ones worked out
 /// here to be used in their place. Word has measured them with the real
@@ -72,8 +72,7 @@ impl Layout<'_> {
             .spacing
             .map_or(0.0, |gap| gap * 2.0 * (count + 1) as f64);
         let room = if self.reaches_out(table) {
-            let margins = table_margins(table);
-            room + margins[1] + margins[3]
+            room + edge_margins(table).iter().sum::<f64>()
         } else {
             room
         };
@@ -492,7 +491,11 @@ fn is_result(grid: &[f64], widths: &[f64], columns: &[Column], total: f64) -> bo
                     *kept <= width.max(column.least) + CLOSE
                         && (crowded || *kept >= column.least - CLOSE)
                 }
-                _ => false,
+                // Its text wraps.
+                Wish::Text => {
+                    !crowded && *kept >= column.least - CLOSE && *kept <= column.most + CLOSE
+                }
+                Wish::Share(_) => false,
             });
     close || shrunk
 }
@@ -568,22 +571,24 @@ fn share_out(columns: &[Column], given: Option<f64>, room: f64) -> Vec<f64> {
         }
         return widths;
     }
-    // First the columns that do not ask for a share shrink, each by its part
-    // of what they can do without.
+    // First the columns that ask for nothing shrink, then those that ask for
+    // points, each by its part of what they can do without.
     let mut over = sum - total;
     let slack = |index: usize, widths: &[f64]| (widths[index] - columns[index].least).max(0.0);
-    let loose = (0..columns.len())
-        .filter(|index| !is_share(*index))
-        .map(|index| slack(index, &widths))
-        .sum::<f64>();
-    if loose > 0.0 && over > 0.0 {
-        let part = (over / loose).min(1.0);
-        for index in 0..columns.len() {
-            if !is_share(index) {
+    for texts in [true, false] {
+        let shrinks =
+            |index: &usize| !is_share(*index) && (columns[*index].wish == Wish::Text) == texts;
+        let loose = (0..columns.len())
+            .filter(shrinks)
+            .map(|index| slack(index, &widths))
+            .sum::<f64>();
+        if loose > 0.0 && over > 0.0 {
+            let part = (over / loose).min(1.0);
+            for index in (0..columns.len()).filter(shrinks) {
                 widths[index] -= slack(index, &widths) * part;
             }
+            over -= loose * part;
         }
-        over -= loose * part;
     }
     // Then the others, all by as much.
     while over > 0.01 {

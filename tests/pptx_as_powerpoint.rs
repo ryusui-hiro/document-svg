@@ -881,7 +881,7 @@ fn more_saturation_than_there_is_cuts_the_channels() {
         r#"<a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="3E96D2"><a:tint val="50000"/><a:satMod val="300000"/></a:srgbClr></a:solidFill>"#,
         "<a:bodyPr/>",
     ));
-    assert!(svg.contains(r##"fill="#96CFFF""##), "{svg}");
+    assert!(svg.contains(r##"fill="#95D0FF""##), "{svg}");
 }
 
 #[test]

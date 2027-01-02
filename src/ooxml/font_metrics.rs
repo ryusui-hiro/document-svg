@@ -44,6 +44,8 @@ struct Face {
     /// How much closer or further apart kerning sets a pair, where that is
     /// known.
     pairs: Option<HashMap<(char, char), f64>>,
+    /// Those pairs count for the same letters with accents, too.
+    accents: bool,
 }
 
 /// The faces of one font: regular, bold, italic and bold italic.
@@ -97,6 +99,7 @@ impl Face {
             line: (next(), next(), next()),
             units,
             pairs: None,
+            accents: false,
         }
     }
 
@@ -164,6 +167,7 @@ impl Face {
             line,
             units,
             pairs: None,
+            accents: false,
         })
     }
 
@@ -249,6 +253,7 @@ static FONTS: LazyLock<Fonts> = LazyLock::new(|| {
         for style in styles.chars().filter_map(|style| "rbiz".find(style)) {
             if let Some(face) = &mut fonts.families[family].faces[style] {
                 face.pairs = Some(pairs.clone());
+                face.accents = styles.ends_with('+');
             }
         }
     }
@@ -1000,9 +1005,18 @@ impl FontMetrics {
         match self.latin {
             Some(Metrics::Known(family)) => family.with(|family| {
                 let face = family.face(self.bold, self.italic);
-                let pairs = face.pairs.as_ref();
-                pairs
-                    .and_then(|pairs| pairs.get(&(first, second)).copied())
+                let Some(pairs) = &face.pairs else {
+                    return 0.0;
+                };
+                let change = pairs.get(&(first, second)).copied();
+                change
+                    .or_else(|| {
+                        if !face.accents || (first.is_ascii() && second.is_ascii()) {
+                            return None;
+                        }
+                        let plain = |letter: char| letter.nfd().next().unwrap_or(letter);
+                        pairs.get(&(plain(first), plain(second))).copied()
+                    })
                     .unwrap_or(0.0)
             }),
             _ => 0.0,

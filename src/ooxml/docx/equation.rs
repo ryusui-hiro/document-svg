@@ -114,6 +114,8 @@ struct Level {
     depth: u8,
     /// The size of the text that the equation starts with.
     base: f64,
+    /// Under a line, where superscripts are raised less.
+    cramped: bool,
 }
 
 impl Level {
@@ -143,6 +145,18 @@ impl Level {
         } else {
             self.script()
         }
+    }
+
+    fn cramped(self) -> Self {
+        Self {
+            cramped: true,
+            ..self
+        }
+    }
+
+    /// How far a superscript is raised, in ems.
+    fn raise(self) -> f64 {
+        if self.cramped { 0.29 } else { 0.367 }
     }
 
     /// Whether fractions and large operators have their full height.
@@ -225,6 +239,7 @@ pub(super) fn lay_out(list: &List, signs: &Run, alone: bool) -> Vec<Option<Equat
         inner: false,
         depth: 0,
         base: signs.font_size,
+        cramped: false,
     };
     let mut row = Row::new(level, true);
     row.parts(list);
@@ -266,6 +281,8 @@ struct Row {
     done: Option<Vec<Option<Equation>>>,
     open: Equation,
     before: Option<Class>,
+    /// Whether the last sign that is no space has something to follow it.
+    asks_for_more: bool,
 }
 
 impl Row {
@@ -278,6 +295,7 @@ impl Row {
                 ..Equation::default()
             },
             before: None,
+            asks_for_more: false,
         }
     }
 
@@ -373,6 +391,7 @@ impl Row {
         self.open.append(block);
         self.open.lean = lean;
         self.before = Some(class);
+        self.asks_for_more = false;
     }
 
     fn text(&mut self, text: &str, letters: Letters, look: &Run, has_more: bool) {
@@ -398,7 +417,8 @@ impl Row {
                                 | Class::Apart
                                 | Class::Space
                         )
-                    ))
+                    )
+                    || (self.before == Some(Class::Space) && self.asks_for_more))
             {
                 // A sign of its own, as in −1.
                 class = Class::Ordinary;
@@ -464,6 +484,10 @@ impl Row {
             }
             if matches!(class, Class::Operator | Class::Relation) && !self.level.display {
                 self.end_piece();
+            }
+            if class != Class::Space {
+                self.asks_for_more =
+                    matches!(class, Class::Operator | Class::Relation | Class::Opening);
             }
             self.before = Some(class);
         }
@@ -650,12 +674,13 @@ impl Level {
                 before,
             } => {
                 let base = lay_out_list(base, self);
-                let below = below.as_ref().map(|list| lay_out_list(list, self.script()));
+                let below =
+                    (below.as_ref()).map(|list| lay_out_list(list, self.script().cramped()));
                 let above = above.as_ref().map(|list| lay_out_list(list, self.script()));
                 if *before {
-                    scripts_before(base, below, above, size)
+                    scripts_before(base, below, above, self.raise(), size)
                 } else {
-                    scripts(base, below, above, size)
+                    scripts(base, below, above, self.raise(), size)
                 }
             }
             Kind::Nary {
@@ -665,7 +690,8 @@ impl Level {
                 above,
                 base,
             } => {
-                let below = below.as_ref().map(|list| lay_out_list(list, self.script()));
+                let below =
+                    (below.as_ref()).map(|list| lay_out_list(list, self.script().cramped()));
                 let above = above.as_ref().map(|list| lay_out_list(list, self.script()));
                 let base = lay_out_list(base, self);
                 self.nary(*sign, *stacked, (below, above), base, look, size)
@@ -736,7 +762,7 @@ impl Level {
                         _ => TextAnchor::Start,
                     })
                 };
-                matrix(rows, anchor, (0.0, 1.2207), size)
+                matrix(rows, anchor, (0.0, 1.18), size)
             }
             Kind::Limit { base, limit, below } => {
                 let base = lay_out_list(base, self);
@@ -808,7 +834,7 @@ impl Level {
             return result;
         }
         let over = lay_out_list(over, self.fraction());
-        let under = lay_out_list(under, self.fraction());
+        let under = lay_out_list(under, self.fraction().cramped());
 
         let reading = format!(
             "{}/{}",
@@ -851,7 +877,7 @@ impl Level {
     }
 
     fn radical(self, degree: &List, base: &List, look: &Run, size: f64) -> Equation {
-        let mut inner = lay_out_list(base, self);
+        let mut inner = lay_out_list(base, self.cramped());
         inner.width += std::mem::take(&mut inner.lean);
         let (gap, thick) = (0.04 * size, RULE * size);
         let depth = inner.descent.max(0.0);
@@ -897,7 +923,8 @@ impl Level {
             Step::Line(at(0.315), bottom - 0.14 * size),
         ];
         let mut shape = Equation::of_shape(points, look);
-        shape.ascent = top;
+        // The font asks for some room over the line.
+        shape.ascent = top + 0.078 * size;
         shape.room = top + ROOM * size;
         shape.descent = bottom;
         result.place(shape, 0.0, 0.0);
@@ -1063,9 +1090,10 @@ fn scripts(
     base: Equation,
     below: Option<Equation>,
     above: Option<Equation>,
+    raise: f64,
     size: f64,
 ) -> Equation {
-    let (mut up, mut down) = (0.367 * size, 0.205 * size);
+    let (mut up, mut down) = (raise * size, 0.205 * size);
     if !base.simple {
         up = up.max(base.ascent - 0.22 * size);
         down = down.max(base.descent + 0.08 * size);
@@ -1082,10 +1110,19 @@ fn scripts(
         }
     }
     let gap = script_gap(&base);
-    let closer = match &below {
+    let mut closer = match &below {
         Some(below) if below.reading.starts_with('1') => 0.02,
         _ => 0.003,
     };
+    // The bowl of a `b` leaves a digit some room.
+    let digit = below.as_ref().is_some_and(|below| {
+        below
+            .reading
+            .starts_with(|first: char| first.is_ascii_digit())
+    });
+    if base.simple && base.reading.ends_with('b') && digit {
+        closer += 0.035;
+    }
     let mut result = base;
     result.lean = 0.0;
     let edge = result.width;
@@ -1114,6 +1151,7 @@ fn scripts_before(
     base: Equation,
     below: Option<Equation>,
     above: Option<Equation>,
+    raise: f64,
     size: f64,
 ) -> Equation {
     let width = [&below, &above]
@@ -1121,7 +1159,7 @@ fn scripts_before(
         .flatten()
         .map(Equation::whole_width)
         .fold(0.0, f64::max);
-    let (mut up, mut down) = (0.367 * size, 0.205 * size);
+    let (mut up, mut down) = (raise * size, 0.205 * size);
     if let (Some(below), Some(above)) = (&below, &above) {
         let short = 0.15 * size - (up - above.descent + down - below.ascent);
         up += short.max(0.0) / 2.0;
@@ -1154,7 +1192,8 @@ fn bracket(character: char, look: &Run, size: f64, height: f64) -> Equation {
         let width = match character {
             '(' | ')' if tall > 2.45 => 0.5737,
             '(' | ')' => 0.492,
-            '{' | '}' => 0.498,
+            '{' | '}' if tall > 2.45 => 0.498,
+            '{' | '}' => 0.394,
             '[' | ']' | '⌊' | '⌋' | '⌈' | '⌉' => 0.39,
             _ => result.width / size,
         };
@@ -1182,10 +1221,12 @@ fn delimited(
         .iter()
         .map(|item| (item.ascent - axis).max(item.descent + axis))
         .fold(0.0, f64::max);
-    let height = if grows && 2.0 * half > 1.25 * size {
-        (2.0 * half * 0.95).max(1.64 * size)
-    } else {
-        0.0
+    let height = match 2.0 * half / size {
+        _ if !grows => 0.0,
+        ..=1.25 => 0.0,
+        // The smaller of the font's brackets does up to there.
+        ..=1.92 => 1.64 * size,
+        asked => 0.95 * asked * size,
     };
     let mut result = Equation::default();
     let sign = |character: Option<char>, result: &mut Equation| {
@@ -1244,7 +1285,7 @@ fn matrix(
     for row in &rows {
         let (ascent, descent) = reach(row);
         if let Some(above) = above {
-            y += (line * size).max(above + ascent + 0.33 * size);
+            y += (line * size).max(above + ascent + 0.34 * size);
         }
         above = Some(descent);
         lines.push((y, ascent, descent));
@@ -1825,7 +1866,7 @@ fn reach(character: char, italic: bool) -> (f64, f64) {
         'i' => (0.66, 0.01),
         'j' => (0.66, 0.22),
         't' => (0.57, 0.01),
-        'g' | 'p' | 'q' | 'y' => (0.47, 0.19),
+        'g' | 'p' | 'q' | 'y' => (0.47, 0.205),
         'a'..='z' => (0.47, 0.01),
         'Q' => (0.67, 0.18),
         'J' => (0.66, 0.1),

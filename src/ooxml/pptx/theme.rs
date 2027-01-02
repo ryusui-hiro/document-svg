@@ -12,7 +12,7 @@ use super::{
     BulletSize, EMU_PER_POINT, PptxTextStyle, PresentationTextStyles, ShapeShadow, Spread,
     TabStops, apply_glow_color_transform, apply_paint_event, auto_number, drawingml_glow,
     drawingml_outer_shadow, kerned_from, letter_spacing, office_font_stack, run_typeface,
-    text_level, transformed_alpha, transformed_drawingml_color,
+    start_color, text_level, transformed_alpha, transformed_drawingml_color,
 };
 use crate::error::{Error, Result};
 use crate::ir::{GlowEffect, TextAnchor};
@@ -255,6 +255,7 @@ impl Theme {
     }
 
     pub(crate) fn color(&self, name: &str) -> String {
+        start_color();
         let mapped = self.color_map.get(name).map_or(name, String::as_str);
         let resolved = match mapped {
             "tx1" => "dk1",

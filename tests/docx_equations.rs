@@ -181,6 +181,13 @@ fn scripts_are_smaller_and_stand_up_and_down() {
     }
     let up = letter(&upper, 'x').y - letter(&upper, '2').y;
     assert!(close(up, 0.367 * 12.0), "{up}");
+    // Under a line it is raised less.
+    let root = inline(&format!(
+        r#"<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>{}</m:e></m:rad>"#,
+        script("sSup", &sup)
+    ));
+    let up = letter(&root, 'x').y - letter(&root, '2').y;
+    assert!(close(up, 0.29 * 12.0), "{up}");
     // With a subscript under it the superscript starts at the same place.
     let pair = [letter(&both, 'i').x, letter(&both, '2').x];
     assert!((pair[0] - pair[1]).abs() < 1.0, "{pair:?}");
@@ -229,6 +236,11 @@ fn operators_and_relations_stand_apart_by_their_kind() {
         close(step(0) - width, 12.0 * 4.0 / 18.0 + 0.36),
         "{places:?}"
     );
+    // So does a minus behind a space that follows another sign.
+    let minus = letters(&inline(&run("a= -b")));
+    let end = minus.len() - 1;
+    let after = minus[end].x - minus[end - 1].x;
+    assert!(after < step(1), "{minus:?}");
     // A sign at the start belongs to what follows it.
     let minus = letters(&inline(&run("-b")));
     assert_eq!(minus[0].character, '\u{2212}');
@@ -338,6 +350,17 @@ fn equations_in_rows_line_up_at_their_marks() {
 }
 
 #[test]
+fn equations_in_rows_stand_closer_where_nothing_hangs_down() {
+    let step = |upper: &str| {
+        let row = |text: &str| format!("<m:e>{}</m:e>", run(text));
+        let svg = display(&format!("<m:eqArr>{}{}</m:eqArr>", row(upper), row("c=1")));
+        letter(&svg, 'c').y - letter(&svg, '=').y
+    };
+    assert!(close(step("x=3"), 1.18 * 12.0), "{}", step("x=3"));
+    assert!(step("y=3") > 1.2 * 12.0, "{}", step("y=3"));
+}
+
+#[test]
 fn functions_and_plain_text_are_upright() {
     let svg = inline(&format!(
         r#"<m:func><m:fName><m:r><m:rPr><m:sty m:val="p"/></m:rPr><m:t>sin</m:t></m:r></m:fName><m:e>{}</m:e></m:func>"#,
@@ -404,4 +427,19 @@ fn an_equation_too_deep_to_draw_is_named_in_a_warning() {
             .any(|warning| warning.contains("equation nests too deep")),
         "{warnings:?}"
     );
+}
+
+#[test]
+fn brackets_do_not_grow_for_what_hangs_down_a_little() {
+    let stretch = |below: &str| {
+        let svg = inline(&format!(
+            "<m:d><m:e><m:f><m:num>{}</m:num><m:den>{}</m:den></m:f></m:e></m:d>",
+            run("x"),
+            run(below)
+        ));
+        let (_, rest) = svg.split_once("matrix(1 0 0 ").expect("a tall bracket");
+        rest.split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    assert!(stretch("a") > 1.0);
+    assert!(close(stretch("a"), stretch("y")), "{}", stretch("y"));
 }

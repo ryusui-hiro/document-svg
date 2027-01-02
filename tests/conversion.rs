@@ -2907,7 +2907,7 @@ fn converts_pptx_connector_glow_to_bounded_svg_filter() {
     assert_eq!(svg.matches("filter=\"url(#glow-").count(), 1);
     assert!(svg.contains("id=\"glow-pptx-slide-1-1\""));
     assert!(svg.contains("stdDeviation=\"0.83333\" result=\"glow-blur\""));
-    assert!(svg.contains("flood-color=\"#FF6F00\""));
+    assert!(svg.contains("flood-color=\"#FF7000\""));
     assert!(svg.contains("flood-opacity=\"0.7\" result=\"glow-color\""));
     assert!(svg.contains("<feMergeNode in=\"glow\"/>"));
 }
@@ -7297,7 +7297,7 @@ fn renders_docx_superscript_and_subscript_runs() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
     assert!(svg.contains(">x</tspan>"));
-    assert!(svg.contains("font-size=\"6.5\""));
+    assert!(svg.contains("font-size=\"6\""));
     assert!(svg.contains("baseline-shift=\"3.5\""));
     assert!(svg.contains("baseline-shift=\"-1\""));
 }

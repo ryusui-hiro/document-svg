@@ -143,7 +143,7 @@ fn a_highlight_rule_fills_with_the_colour_excel_writes_as_background() {
     );
     assert_eq!(page.fill(1, 2), "#FFC7CE");
     // The rule of higher priority keeps the cell; the next one gets the rest.
-    assert_eq!(page.fill(2, 2), "#DAE3F3");
+    assert_eq!(page.fill(2, 2), "#D9E1F2");
     assert_eq!(page.fill(3, 2), "#FFC7CE");
     assert_eq!(page.fill(4, 2), "");
     assert!(page.run(1, 2).contains("fill=\"#9C0006\""));
@@ -179,7 +179,7 @@ fn rules_that_stripe_rows_or_compare_text_are_applied() {
     let stripes = (1..=4).map(|row| page.fill(row, 2)).collect::<Vec<_>>();
     assert_eq!(stripes, ["", "#FFC7CE", "", "#FFC7CE"]);
     let status = (1..=4).map(|row| page.fill(row, 1)).collect::<Vec<_>>();
-    assert_eq!(status, ["", "", "", "#DAE3F3"]);
+    assert_eq!(status, ["", "", "", "#D9E1F2"]);
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn theme_and_palette_colours_reach_cells() {
         &styles(&[], ""),
         r#"<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>1</v></c><c r="B1" s="2"><v>2</v></c></row></sheetData></worksheet>"#,
     );
-    assert_eq!(page.fill(1, 1), "#B4C7E7");
+    assert_eq!(page.fill(1, 1), "#B4C6E7");
     assert!(page.run(1, 1).contains("fill=\"#FFFFFF\""));
     assert_eq!(page.fill(1, 2), "#FF0000");
     assert!(page.page.contains("stroke=\"#ED7D31\""));

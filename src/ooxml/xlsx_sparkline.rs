@@ -609,7 +609,7 @@ mod tests {
         assert_eq!(columns.minimum, AxisBound::Group);
         assert_eq!(columns.negative, "#FF0000");
         // accent1 darkened by half.
-        assert_eq!(columns.series, "#203864");
+        assert_eq!(columns.series, "#203764");
         assert_eq!(columns.sparklines[0].reference, "Data!B2:E2");
         assert_eq!(columns.sparklines[0].target, (2, 6));
         assert_eq!(groups[1].kind, SparklineKind::Line);
