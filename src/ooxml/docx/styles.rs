@@ -792,6 +792,10 @@ impl Default for Styles {
                 font_size: Some(12.0),
                 space_after: Some(8.0),
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
+                look: Look {
+                    kerning: Some(1.0),
+                    ..Look::default()
+                },
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
@@ -863,6 +867,7 @@ impl Styles {
                             // A file that names its defaults starts from Word's
                             // own: 10 points and no space after a paragraph.
                             styles.default.fonts = Fonts::default();
+                            styles.default.look = Look::default();
                             styles.default.font_size = Some(10.0);
                             styles.default.space_after = Some(0.0);
                         }

@@ -2333,7 +2333,7 @@ impl Layout<'_> {
             runs,
             &paragraph.objects,
             (extra, if balanced { extra / 2.0 } else { extra }),
-            self.settings.compressed_punctuation,
+            !self.settings.spares_punctuation,
             (
                 style.apart_from_letters.unwrap_or(true),
                 style.apart_from_digits.unwrap_or(true),

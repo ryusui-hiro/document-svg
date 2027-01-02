@@ -424,6 +424,8 @@ struct Settings {
     /// `<w:characterSpacingControl>`: punctuation next to punctuation is set
     /// closer.
     compressed_punctuation: bool,
+    /// `<w:noPunctuationKerning>`: kerning is for Latin letters only.
+    spares_punctuation: bool,
     /// `<w:balanceSingleByteDoubleByteWidth>`: the character grid adds to a
     /// narrow character half of what it adds to one that fills an em.
     balances_widths: bool,
@@ -471,6 +473,7 @@ impl Default for Settings {
             compatibility_mode: 12,
             grid_in_tables: false,
             compressed_punctuation: false,
+            spares_punctuation: false,
             balances_widths: false,
             strict_line_ends: false,
             break_before_mark: false,
@@ -593,6 +596,9 @@ impl Settings {
                         }
                         b"strictFirstAndLastChars" => {
                             settings.strict_line_ends = toggle_value(&start);
+                        }
+                        b"noPunctuationKerning" => {
+                            settings.spares_punctuation = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =

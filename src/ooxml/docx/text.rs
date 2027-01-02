@@ -124,14 +124,15 @@ impl LineRoom<'_> {
 
 impl Glyphs {
     /// `extra` is what the section's character grid adds to each full-width
-    /// and to each narrower character; `compressed` sets punctuation next to punctuation closer.
+    /// and to each narrower character; `pairs` lets marks next to
+    /// each other share an em.
     /// `apart` tells whether kana and kanji stand apart from Latin letters,
     /// and from digits.
     pub(super) fn new(
         runs: &[Run],
         objects: &[Object],
         extra: (f64, f64),
-        compressed: bool,
+        pairs: bool,
         apart: (bool, bool),
     ) -> Self {
         let mut result = Self {
@@ -191,9 +192,7 @@ impl Glyphs {
                 });
             }
         }
-        if compressed {
-            result.compress_punctuation();
-        }
+        result.close_pairs_up(pairs);
         for run in &mut result.runs {
             run.grid_space = extra;
             run.apart = apart;
@@ -206,19 +205,29 @@ impl Glyphs {
         self.strict = strict;
     }
 
-    /// Two marks that each fill half of their em share one: 」「 or 。」.
-    fn compress_punctuation(&mut self) {
+    /// Two marks that each fill half of their em share one: 」「 or 。」. Word
+    /// counts this as kerning, which both have to ask for.
+    fn close_pairs_up(&mut self, pairs: bool) {
+        for run in &mut self.runs {
+            run.closes_up = pairs && run.is_kerned();
+        }
         for index in 1..self.list.len() {
-            let (before, after) = (self.list[index - 1], self.list[index]);
-            let size = self.runs[before.run].font_size;
-            if before.width >= size * 0.9
-                && closes(before.character)
-                && (closes(after.character) || opens(after.character))
-            {
-                self.list[index - 1].width -= size * 0.5;
-                self.runs[before.run].compressed = true;
+            if self.shares_em(index) {
+                let run = self.list[index - 1].run;
+                self.list[index - 1].width -= self.runs[run].font_size * 0.5;
+                self.runs[run].compressed = true;
             }
         }
+    }
+
+    /// Whether the mark at `index` stands in the em of the one before it.
+    fn shares_em(&self, index: usize) -> bool {
+        let (before, after) = (self.list[index - 1], self.list[index]);
+        let run = &self.runs[before.run];
+        run.closes_up
+            && self.runs[after.run].closes_up
+            && run.pairs().share_em(before.character, after.character)
+            && run.measure().advance(before.character) >= run.font_size * 0.9
     }
 
     /// The room that Word leaves before the glyph at `index`, a quarter of
@@ -732,6 +741,9 @@ impl Glyphs {
                         && let Some(run) = runs.last_mut()
                     {
                         run.seam = self.seam(index);
+                        if self.shares_em(index) {
+                            run.seam -= run.font_size * 0.5;
+                        }
                     }
                     runs.push(next.clone());
                 }
@@ -853,7 +865,7 @@ pub(super) fn is_tab(character: char) -> bool {
     matches!(character, '\t' | CENTER_TAB | RIGHT_TAB)
 }
 
-fn closes(character: char) -> bool {
+pub(super) fn closes(character: char) -> bool {
     matches!(
         character,
         '、' | '。' | '，' | '．' | '」' | '』' | '）' | '】' | '〕' | '］' | '｝' | '〉' | '》'
@@ -865,7 +877,7 @@ fn is_squeezable(character: char) -> bool {
     closes(character) || opens(character) || character == '・'
 }
 
-fn opens(character: char) -> bool {
+pub(super) fn opens(character: char) -> bool {
     matches!(
         character,
         '「' | '『' | '（' | '【' | '〔' | '［' | '｛' | '〈' | '《'
@@ -1006,12 +1018,13 @@ pub(super) fn character_widths(run: &Run) -> Vec<f64> {
     if let Some(last) = widths.last_mut() {
         *last += run.seam;
     }
-    if run.compressed {
+    if run.closes_up {
         let characters = run.text.chars().collect::<Vec<_>>();
         for index in 1..characters.len() {
             if widths[index - 1] >= run.font_size * 0.9
-                && closes(characters[index - 1])
-                && (closes(characters[index]) || opens(characters[index]))
+                && run
+                    .pairs()
+                    .share_em(characters[index - 1], characters[index])
             {
                 widths[index - 1] -= run.font_size * 0.5;
             }

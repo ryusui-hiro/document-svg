@@ -1983,6 +1983,58 @@ fn a_justified_line_takes_room_from_dots_and_from_beside_letters() {
 }
 
 #[test]
+fn marks_share_an_em_where_the_text_is_kerned() {
+    // Where the next run starts, which the page says only where the marks
+    // before it stand closer.
+    let end = |more: &str, kern: &str, text: &str| {
+        let fonts = r#"<w:rFonts w:ascii="ＭＳ 明朝" w:eastAsia="ＭＳ 明朝" w:hAnsi="ＭＳ 明朝"/>"#;
+        let body = format!(
+            r#"<w:p><w:r><w:rPr>{fonts}{kern}</w:rPr><w:t>{text}</w:t></w:r><w:r><w:rPr><w:color w:val="FF0000"/></w:rPr><w:t>終</w:t></w:r></w:p>"#
+        );
+        let settings = settings(15, more);
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        let svg = pages_with(&body, "", &extra).remove(0);
+        let run = svg
+            .split("<tspan")
+            .find(|run| run.contains(">終<"))
+            .unwrap();
+        let place = run.split(" x=\"").nth(1)?;
+        place.split('"').next()?.parse::<f64>().ok()
+    };
+    let (kerned, not) = (r#"<w:kern w:val="2"/>"#, r#"<w:kern w:val="0"/>"#);
+    let never = format!("<w:noPunctuationKerning/>{COMPRESSED}");
+    for (text, shared) in [
+        ("甲」「乙", 1.0),
+        ("甲。」乙", 1.0),
+        ("甲」・「乙", 2.0),
+        ("甲（「乙", 1.0),
+    ] {
+        let place = 50.0 + text.chars().count() as f64 * 10.0 - shared * 5.0;
+        for more in [COMPRESSED, ""] {
+            assert!(close(end(more, kerned, text).unwrap(), place), "{text}");
+        }
+        assert_eq!(end(COMPRESSED, not, text), None, "{text}");
+        assert_eq!(end(&never, kerned, text), None, "{text}");
+    }
+    for text in ["甲「」乙", "甲・・乙", "甲！」乙"] {
+        assert_eq!(end(COMPRESSED, kerned, text), None, "{text}");
+    }
+    // Each language has its own pairs.
+    for (language, shared) in [
+        ("ja-JP", [true, true, true]),
+        ("zh-CN", [true, true, true]),
+        ("zh-TW", [false, true, true]),
+        ("en-US", [false, false, true]),
+        ("ko-KR", [false, false, false]),
+    ] {
+        let kerned = format!(r#"{kerned}<w:lang w:eastAsia="{language}"/>"#);
+        let found =
+            ["甲。」乙", "甲」、乙", "甲」「乙"].map(|text| end("", &kerned, text).is_some());
+        assert_eq!(found, shared, "{language}");
+    }
+}
+
+#[test]
 fn a_style_says_whether_punctuation_may_stand_past_the_end_of_a_line() {
     let more = "ん".repeat(10);
     let second = |overflows: &str, mark: char| {
