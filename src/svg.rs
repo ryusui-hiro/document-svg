@@ -1045,7 +1045,9 @@ fn write_node<W: Write>(
             let (runs, places) = parts
                 .as_ref()
                 .map_or((runs, &[][..]), |(runs, places)| (runs, places.as_slice()));
+            let whole = joined_width(runs);
             let (starts, anchor) = match run_starts(*x, anchor, runs) {
+                _ if whole.is_some() => (None, anchor),
                 Some(starts) => (Some(starts), &TextAnchor::Start),
                 None => match backward_starts(*x, anchor, runs) {
                     Some(starts) => (Some(starts), &TextAnchor::End),
@@ -1066,6 +1068,13 @@ fn write_node<W: Write>(
                 TextAnchor::Start => {}
                 TextAnchor::Middle => write!(output, " text-anchor=\"middle\"")?,
                 TextAnchor::End => write!(output, " text-anchor=\"end\"")?,
+            }
+            if let Some(whole) = whole {
+                let whole = number(whole, precision);
+                write!(
+                    output,
+                    " textLength=\"{whole}\" lengthAdjust=\"spacingAndGlyphs\""
+                )?;
             }
             write_transform(output, *transform, precision)?;
             write_unless_default(
@@ -1159,6 +1168,7 @@ fn write_node<W: Write>(
                 }
                 if let Some(target_advance) = run
                     .target_advance
+                    .filter(|_| whole.is_none())
                     .filter(|value| value.is_finite() && *value > 0.0)
                     .filter(|_| run.glyph_x_offsets.is_empty())
                     // What follows a space has a place of its own.
@@ -1818,6 +1828,27 @@ pub(crate) fn is_all_backward(text: &str) -> bool {
         && text
             .chars()
             .all(|character| backward(character) || !character.is_alphabetic())
+}
+
+/// How wide a line with Arabic letters is, if all its runs have a width to
+/// keep and have to keep it together: words in another direction change the
+/// order of the runs, and letters that join can't be moved apart to make room
+/// for wider spaces.
+fn joined_width(runs: &[crate::ir::TextRun]) -> Option<f64> {
+    let joins = |run: &crate::ir::TextRun| crate::ooxml::arabic::joins(&run.text);
+    let one_by_one = |run: &crate::ir::TextRun| {
+        run.word_spacing == 0.0 && (runs.len() == 1 || is_all_backward(&run.text))
+    };
+    if !runs.iter().any(joins) || runs.iter().all(one_by_one) {
+        return None;
+    }
+    runs.iter()
+        .map(|run| {
+            run.target_advance
+                .filter(|width| width.is_finite() && *width > 0.0)
+                .filter(|_| run.glyph_x_offsets.is_empty())
+        })
+        .sum::<Option<f64>>()
 }
 
 /// Where each run of a line that is read from the right ends at its right, if

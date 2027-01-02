@@ -4074,3 +4074,27 @@ fn arabic_letters_take_the_height_of_arial_from_a_font_without_them() {
     );
     assert!(first("ببب.") > first("text") - 0.1);
 }
+
+#[test]
+fn a_line_of_arabic_keeps_its_width_as_a_whole() {
+    let run = |text: &str| {
+        format!(
+            r#"<w:r><w:rPr><w:rFonts w:cs="Arial"/><w:rtl/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#
+        )
+    };
+    let latin = r#"<w:r><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr><w:t>ABC</w:t></w:r>"#;
+    let paragraph = |runs: &str| format!("<w:p><w:pPr><w:bidi/></w:pPr>{runs}</w:p>");
+    // Another font must not run over the margin. The runs change places, so
+    // the line has one width.
+    let mixed = arial_pages(&paragraph(&(run("ببب ") + latin)), &[]).remove(0);
+    let (_, line) = mixed.split_once("<text").unwrap();
+    let (line, runs) = line.split_once('>').unwrap();
+    let wide: f64 = attribute(line, "textLength").unwrap().parse().unwrap();
+    assert!(close(wide, 12.01 + 2.78 + 20.56), "{mixed}");
+    assert!(line.contains("spacingAndGlyphs"), "{mixed}");
+    assert!(!runs.contains("textLength"), "{mixed}");
+    // Widths that are not known stay open.
+    let unknown = run("ببب").replace("Arial", "Tahoma");
+    let unknown = arial_pages(&paragraph(&unknown), &[]).remove(0);
+    assert!(!unknown.contains("textLength"), "{unknown}");
+}

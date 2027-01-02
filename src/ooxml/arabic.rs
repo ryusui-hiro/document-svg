@@ -27,7 +27,7 @@ static SHAPES: LazyLock<HashMap<String, Shapes>> = LazyLock::new(|| {
 });
 
 /// Whether `text` has letters that join.
-pub(super) fn joins(text: &str) -> bool {
+pub(crate) fn joins(text: &str) -> bool {
     text.chars()
         .any(|character| matches!(character, '\u{620}'..='\u{6d3}'))
 }
@@ -39,7 +39,7 @@ pub(super) fn is_letter(character: char) -> bool {
 }
 
 /// Whether a common font has no Arabic letters, and Word takes those of Arial.
-pub(super) fn is_lacked_by(plain_name: &str) -> bool {
+pub(crate) fn is_lacked_by(plain_name: &str) -> bool {
     plain_name.starts_with("aptos")
         || matches!(
             plain_name,

@@ -1638,6 +1638,12 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         && (!backwards
             || segment.runs.len() == 1
             || (segment.runs.iter()).all(|run| is_all_backward(&run.text)));
+    // Few of the fonts that stand in for others have Arabic letters, and
+    // those of another font would run over the margin.
+    let joined = |run: &Run| arabic::joins(&run.text);
+    let kept = kept
+        || ((segment.runs.iter()).any(joined)
+            && (segment.runs.iter()).all(|run| !joined(run) || run.joins_as_known()));
     let spaced = !backwards
         && segment.runs.iter().any(|run| {
             run.measure().is_spaced()

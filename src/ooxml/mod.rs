@@ -1,4 +1,4 @@
-mod arabic;
+pub(crate) mod arabic;
 pub(crate) mod chart;
 mod compound_line;
 pub(crate) mod docx;

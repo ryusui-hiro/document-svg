@@ -1090,11 +1090,19 @@ impl Run {
         ((above + offset).max(0.0), (below - offset).max(0.0))
     }
 
+    /// Whether its font has no Arabic letters, and Word takes those of Arial.
+    fn lacks_arabic(&self) -> bool {
+        (self.fonts.latin.as_deref()).is_some_and(|font| arabic::is_lacked_by(&plain_name(font)))
+    }
+
+    /// Whether it has Arabic letters, and all their widths are known.
+    pub(super) fn joins_as_known(&self) -> bool {
+        arabic::joins(&self.text) && (self.lacks_arabic() || self.measure().knows_arabic())
+    }
+
     /// The same of one of its characters, in the font that draws it.
     pub(super) fn reach_of(&self, character: char, stands: Stands) -> (f64, f64) {
-        let is_lacking = arabic::is_letter(character)
-            && (self.fonts.latin.as_deref())
-                .is_some_and(|font| arabic::is_lacked_by(&plain_name(font)));
+        let is_lacking = arabic::is_letter(character) && self.lacks_arabic();
         if is_lacking {
             let mut run = self.with_text(character);
             run.fonts.latin = Some("Arial".to_owned());
@@ -1288,6 +1296,11 @@ impl Measure {
     pub(super) fn gives_width(&self, text: &str) -> bool {
         self.metrics.gives_width(text)
             || ((self.scale - 1.0).abs() > 1e-6 && text.chars().any(|c| !c.is_whitespace()))
+    }
+
+    /// As [`FontMetrics::knows_arabic`].
+    fn knows_arabic(&self) -> bool {
+        self.metrics.knows_arabic()
     }
 
     pub(super) fn is_far_apart(&self) -> bool {
