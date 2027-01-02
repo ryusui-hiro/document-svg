@@ -2967,9 +2967,9 @@ mod tests {
             Some((parts.iter().map(|part| (part.text.clone(), width(part)))).collect())
         };
         let close = "ＭＳ Ｐゴシック, sans-serif";
-        // Two kanji, a comma of 0.66 em, two kanji and a full stop.
-        let line = run(close, "今日、明日。", 53.2);
-        let wanted = [("今日", 20.0), ("、", 6.6), ("明日", 20.0), ("。", 6.6)];
+        // Two kanji, a comma of 170 / 256 em, two kanji and a full stop.
+        let line = run(close, "今日、明日。", 53.28);
+        let wanted = [("今日", 20.0), ("、", 6.64), ("明日", 20.0), ("。", 6.64)];
         let wanted = wanted.map(|(text, width)| (text.to_owned(), width));
         assert_eq!(parts(std::slice::from_ref(&line)).unwrap(), wanted);
         // Nothing follows the only sign, or the font gives it a full em.

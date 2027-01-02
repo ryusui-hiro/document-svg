@@ -247,6 +247,8 @@ const MAX_RENDERED_CELLS: usize = 200_000;
 const MAX_TABLE_CELLS: usize = 200_000;
 /// Merged cells with more cells along their edges take the lines of the first.
 const MAX_MERGE_EDGE: usize = 4_096;
+/// The merged cells looked through on a page for those that began on another.
+const MAX_CONTINUED_CHECKS: usize = 20_000;
 const MAX_CANVAS_POINTS: f64 = 200_000.0;
 /// Excel's sheet size, the furthest a drawing can reach.
 const MAX_DRAWING_COLUMNS: usize = 16_384;
@@ -7939,6 +7941,97 @@ impl Sheet {
         Some(regions)
     }
 
+    /// Draws what stands on a page of merged cells that begin on the page
+    /// above it or before it: their fill and the lines around them. Their text
+    /// stands where the middle of the whole cell is.
+    fn continue_merged_cells(
+        &self,
+        page: &mut Page,
+        (region, page_number): (MergeRange, usize),
+        styles: &Styles,
+        index: &SheetIndex,
+        (columns, rows): (&[f64], &[f64]),
+        (shift_x, shift_y): (f64, f64),
+    ) {
+        let border_of = |row: usize, column: usize| {
+            let cell = self.cells.get(&(row, column))?;
+            Some(styles.border(styles.cell_style(cell.style_id).border_id))
+        };
+        for range in index.continued(region) {
+            let (row, column) = (
+                range.start_row.max(region.start_row),
+                range.start_column.max(region.start_column),
+            );
+            let (end_row, end_column) = (
+                range.end_row.min(region.end_row),
+                range.end_column.min(region.end_column),
+            );
+            let Some(first) = self.cells.get(&(range.start_row, range.start_column)) else {
+                continue;
+            };
+            let (x, y) = (columns[column], rows[row]);
+            let (width, height) = (columns[end_column + 1] - x, rows[end_row + 1] - y);
+            if width <= 0.0 || height <= 0.0 {
+                continue;
+            }
+            let start = page.nodes.len();
+            let style = styles.cell_style(first.style_id);
+            let parts = match styles.uneven_fills.get(&style.fill_id) {
+                Some(fill) => fill.paint(page, [x, y, width, height]),
+                None => styles
+                    .fill(style.fill_id)
+                    .map(|fill| ([x, y, width, height], Paint::solid(fill)))
+                    .into_iter()
+                    .collect(),
+            };
+            for (part, ([x, y, width, height], paint)) in parts.into_iter().enumerate() {
+                let id = match part {
+                    0 => format!("cell-fill-{row}-{column}"),
+                    _ => format!("cell-fill-{row}-{column}-{part}"),
+                };
+                let stroke = Stroke::default();
+                let node = rect_node(id, x, y, width, height, paint, stroke, "cell");
+                page.nodes.push(node);
+            }
+            let slant = Slant {
+                hidden: [
+                    column > range.start_column,
+                    end_column < range.end_column,
+                    row > range.start_row,
+                    end_row < range.end_row,
+                ],
+                ..Slant::default()
+            };
+            if end_row - row + end_column - column <= MAX_MERGE_EDGE {
+                border_of(row, column)
+                    .unwrap_or_else(|| styles.border(style.border_id))
+                    .draw_merged(
+                        page,
+                        (row, column),
+                        &columns[column..=end_column + 1],
+                        &rows[row..=end_row + 1],
+                        &slant,
+                        border_of,
+                    );
+            }
+            if page.nodes.len() > start {
+                let nodes = page.nodes.split_off(start);
+                page.nodes.push(Node::Group {
+                    id: format!("cell-region-{page_number}-{row}-{column}"),
+                    nodes,
+                    transform: [1.0, 0.0, 0.0, 1.0, shift_x, shift_y],
+                    opacity: 1.0,
+                    clip_id: None,
+                    meta: SourceMeta {
+                        kind: "worksheet-cell-region".into(),
+                        source_id: format!("{}!{}", self.name, cell_reference(row, column)),
+                        ..SourceMeta::default()
+                    },
+                });
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render_region(
         &self,
@@ -8096,6 +8189,14 @@ impl Sheet {
         };
         let cells_start = page.nodes.len();
         let [mut upright, mut slanting, mut leaning, mut merged] = [const { Vec::new() }; 4];
+        self.continue_merged_cells(
+            &mut page,
+            (region, page_number),
+            styles,
+            index,
+            (column_positions, row_positions),
+            (title_width - origin_x, title_height - origin_y),
+        );
         for ((row, column), cell) in printed_cells {
             let row_in_body = *row >= region.start_row && *row <= region.end_row;
             let column_in_body = *column >= region.start_column && *column <= region.end_column;
@@ -8130,6 +8231,15 @@ impl Sheet {
             if cell_width <= 0.0 || cell_height <= 0.0 {
                 continue;
             }
+            // What of a merged cell stands on this page.
+            let body = |titles: Option<(usize, usize)>, in_title: bool, end: usize| {
+                titles.filter(|_| in_title).map_or(end, |(_, last)| last)
+            };
+            let shown_row = end_row.min(body(repeated_rows, row_in_title, region.end_row));
+            let shown_column =
+                end_column.min(body(repeated_columns, column_in_title, region.end_column));
+            let shown_width = column_positions[shown_column + 1] - x;
+            let shown_height = row_positions[shown_row + 1] - y;
             let style = styles.cell_style(cell.style_id);
             let conditional = applied_conditional_style(
                 *row,
@@ -8155,7 +8265,7 @@ impl Sheet {
                 .get(&style.fill_id)
                 .filter(|_| conditional.fill.is_none());
             if let Some(fill) = uneven {
-                let parts = fill.paint(&mut page, [x, y, cell_width, cell_height]);
+                let parts = fill.paint(&mut page, [x, y, shown_width, shown_height]);
                 for (part, ([x, y, width, height], paint)) in parts.into_iter().enumerate() {
                     page.nodes.push(rect_node(
                         if part == 0 {
@@ -8188,8 +8298,8 @@ impl Sheet {
                     format!("cell-fill-{row}-{column}"),
                     x,
                     y,
-                    cell_width + over(filled(*row, end_column + 1)),
-                    cell_height + over(filled(end_row + 1, *column)),
+                    shown_width + over(filled(*row, shown_column + 1)),
+                    shown_height + over(filled(shown_row + 1, *column)),
                     Paint::solid(fill),
                     Stroke::default(),
                     "cell",
@@ -8270,6 +8380,10 @@ impl Sheet {
                 }
             }
             let place = [x, y, cell_width, cell_height];
+            let shown = [x, y, shown_width, shown_height];
+            // No line closes the cell where the page cuts it.
+            slant.hidden[1] |= shown_column < end_column;
+            slant.hidden[3] |= shown_row < end_row;
 
             let border = styles.border(style.border_id);
             // The cells beside it have to be on this page as well.
@@ -8285,13 +8399,13 @@ impl Sheet {
                     && row_positions[*row - 1] < y
                     && beside(*row - 1, *column).is_some_and(|above| border.top_yields(above));
             }
-            let edge = end_row - row + end_column - column;
+            let edge = shown_row - row + shown_column - column;
             if (1..=MAX_MERGE_EDGE).contains(&edge) {
                 border.draw_merged(
                     &mut page,
                     (*row, *column),
-                    &column_positions[*column..=end_column + 1],
-                    &row_positions[*row..=end_row + 1],
+                    &column_positions[*column..=shown_column + 1],
+                    &row_positions[*row..=shown_row + 1],
                     &slant,
                     |row, column| {
                         let cell = self.cells.get(&(row, column))?;
@@ -8303,13 +8417,13 @@ impl Sheet {
                     Some(table) => {
                         let mut border = border.clone();
                         border.add(table);
-                        border.draw(&mut page, (*row, *column), place, &slant);
+                        border.draw(&mut page, (*row, *column), shown, &slant);
                     }
-                    None => border.draw(&mut page, (*row, *column), place, &slant),
+                    None => border.draw(&mut page, (*row, *column), shown, &slant),
                 }
             }
             if let Some(border) = &conditional.border {
-                border.draw(&mut page, (*row, *column), place, &slant);
+                border.draw(&mut page, (*row, *column), shown, &slant);
             }
             // A slanted side lies over the cells beside it.
             if slant.leans(0) || slant.leans(1) {
@@ -9467,6 +9581,9 @@ fn rect_node(
 struct SheetIndex {
     hidden_by_merge: HashSet<(usize, usize)>,
     merge_starts: HashMap<(usize, usize), MergeRange>,
+    /// The merged ranges from top to bottom, each with the last row that it
+    /// and those before it reach.
+    merges: Vec<(MergeRange, usize)>,
     /// For each populated row, the merged column spans in it, sorted and
     /// joined where they overlap.
     merged_columns: HashMap<usize, Vec<(usize, usize)>>,
@@ -9485,6 +9602,15 @@ impl SheetIndex {
                 .entry((range.start_row, range.start_column))
                 .or_insert(*range);
         }
+        let mut ranges = merge_starts.values().copied().collect::<Vec<_>>();
+        ranges.sort_unstable_by_key(|range| (range.start_row, range.start_column));
+        let merges = ranges
+            .into_iter()
+            .scan(0, |last, range: MergeRange| {
+                *last = range.end_row.max(*last);
+                Some((range, *last))
+            })
+            .collect();
         let rows = sheet
             .cells
             .keys()
@@ -9518,9 +9644,29 @@ impl SheetIndex {
         Ok(Self {
             hidden_by_merge,
             merge_starts,
+            merges,
             merged_columns,
             conditional_bounds,
         })
+    }
+
+    /// The merged ranges that reach into a page from the one above it or
+    /// before it.
+    fn continued(&self, region: MergeRange) -> impl Iterator<Item = MergeRange> + '_ {
+        let after = (self.merges).partition_point(|(range, _)| range.start_row <= region.end_row);
+        self.merges[..after]
+            .iter()
+            .rev()
+            .take(MAX_CONTINUED_CHECKS)
+            .take_while(move |(_, last)| *last >= region.start_row)
+            .map(|(range, _)| *range)
+            .filter(move |range| {
+                range.end_row >= region.start_row
+                    && range.end_column >= region.start_column
+                    && range.start_column <= region.end_column
+                    && (range.start_row < region.start_row
+                        || range.start_column < region.start_column)
+            })
     }
 
     /// Whether any merged range covers this cell, its first cell included.
