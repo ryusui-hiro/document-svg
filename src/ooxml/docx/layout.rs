@@ -3419,6 +3419,10 @@ impl Layout<'_> {
         let id_prefix = self.region.kind.id(self.page.number);
         let meta = self.region.kind.meta();
         let stands = self.stands(style);
+        // Highlights and boxes are as high as the text of the line, without
+        // the room that its spacing adds, but no higher than the line.
+        let (above, below) = text_reach(&segments, stands);
+        let room = ((y - above).max(top), (y + below).min(top + height).max(top));
         for mut segment in segments.into_iter().flat_map(split_at_rubies) {
             if let Some((start, end, leader, paint)) = segment.leader.take() {
                 self.tab_leader(&id_prefix, &meta, (start, end, y), leader, paint);
@@ -3475,7 +3479,7 @@ impl Layout<'_> {
                 }
                 y += first;
             }
-            self.run_grounds(&segment, top, height);
+            self.run_grounds(&segment, room);
             self.emphasis_marks(&segment, &id_prefix, &meta, y);
             let mut segment = segment;
             for node in super::underline::draw_lines(&mut segment, y, &meta, || {
@@ -3681,7 +3685,7 @@ impl Layout<'_> {
     }
 
     /// Highlights, shading and the boxes around runs, behind their text.
-    fn run_grounds(&mut self, segment: &LineSegment, top: f64, height: f64) {
+    fn run_grounds(&mut self, segment: &LineSegment, (top, bottom): (f64, f64)) {
         if segment
             .runs
             .iter()
@@ -3690,45 +3694,52 @@ impl Layout<'_> {
             return;
         }
         let mut x = super::text::left_edge(segment);
-        let mut boxes = Vec::<(f64, f64, Option<String>, Option<BorderLine>)>::new();
+        let mut grounds = Vec::<([f64; 2], Option<&str>)>::new();
+        let mut boxes = Vec::<([f64; 2], Option<&BorderLine>)>::new();
         for run in &segment.runs {
             let width = run_width(run);
-            let ground = run.look.background().map(str::to_owned);
-            let border = run.look.border.clone().flatten();
-            match boxes.last_mut() {
-                Some((_, end, last_ground, last_border))
-                    if *last_ground == ground && *last_border == border =>
-                {
-                    *end = x + width - run.seam;
-                }
-                _ => boxes.push((x, x + width - run.seam, ground, border)),
-            }
+            let end = x + width - run.seam;
+            add_stretch(&mut grounds, [x, end], run.look.background());
+            add_stretch(
+                &mut boxes,
+                [x, end],
+                run.look.border.iter().flatten().next(),
+            );
             x += width;
         }
-        for (start, end, ground, border) in boxes {
-            if let Some(ground) = ground {
-                let id = self.next_id();
-                self.push(Node::Path {
-                    id: format!("docx-highlight-{id}"),
-                    d: rectangle(start, top, end - start, height),
-                    fill_rule: "nonzero".into(),
-                    fill: Paint::solid(ground),
-                    stroke: Stroke::default(),
-                    transform: IDENTITY,
-                    clip_id: None,
-                    meta: decoration("highlight"),
-                });
-            }
-            if let Some(line) = border {
-                let edges = [(); 4].map(|()| Some(line.clone()));
-                let apart = line.space + line.width / 2.0;
-                self.push_edges(
-                    edges,
-                    [start - apart, top, end - start + 2.0 * apart, height],
-                    "text-border",
-                    "",
-                );
-            }
+        for ([start, end], ground) in grounds {
+            let Some(ground) = ground else {
+                continue;
+            };
+            let id = self.next_id();
+            self.push(Node::Path {
+                id: format!("docx-highlight-{id}"),
+                d: rectangle(start, top, end - start, bottom - top),
+                fill_rule: "nonzero".into(),
+                fill: Paint::solid(ground),
+                stroke: Stroke::default(),
+                transform: IDENTITY,
+                clip_id: None,
+                meta: decoration("highlight"),
+            });
+        }
+        for ([start, end], line) in boxes {
+            let Some(line) = line else {
+                continue;
+            };
+            let edges = [(); 4].map(|()| Some(line.clone()));
+            let (half, apart) = (line.width / 2.0, line.space + line.width / 2.0);
+            self.push_edges(
+                edges,
+                [
+                    start - apart,
+                    top + half,
+                    end - start + 2.0 * apart,
+                    (bottom - top - line.width).max(0.0),
+                ],
+                "text-border",
+                "",
+            );
         }
     }
 
@@ -5708,6 +5719,33 @@ fn decoration(kind: &str) -> SourceMeta {
         semantic_role: "decoration".into(),
         ..SourceMeta::default()
     }
+}
+
+/// Adds what a run asks for from `start` to `end`, to the last piece where
+/// that asks for the same.
+fn add_stretch<T: PartialEq>(pieces: &mut Vec<([f64; 2], T)>, [start, end]: [f64; 2], look: T) {
+    match pieces.last_mut() {
+        Some(([_, last], same)) if *same == look => *last = end,
+        _ => pieces.push(([start, end], look)),
+    }
+}
+
+/// How far the text of a line reaches above and below what it `stands` on,
+/// with the boxes around its runs and without pictures.
+fn text_reach(segments: &[LineSegment], stands: Stands) -> (f64, f64) {
+    let mut most = (0.0_f64, 0.0_f64);
+    for run in segments.iter().flat_map(|segment| &segment.runs) {
+        if run.object.is_some() || run.text.is_empty() {
+            continue;
+        }
+        let japanese = run
+            .text
+            .chars()
+            .any(|character| run.fonts.draws_east_asian(character));
+        let (above, below) = run.reach(japanese, stands);
+        most = (most.0.max(above), most.1.max(below));
+    }
+    most
 }
 
 /// Whether Word sets automatic text on this colour in white.

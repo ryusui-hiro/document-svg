@@ -1039,6 +1039,10 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
+            let parts = half_width_parts(runs);
+            let (runs, places) = parts
+                .as_ref()
+                .map_or((runs, &[][..]), |(runs, places)| (runs, places.as_slice()));
             let starts = run_starts(*x, anchor, runs);
             let anchor = starts.as_ref().map_or(anchor, |_| &TextAnchor::Start);
             let x = starts
@@ -1093,8 +1097,11 @@ fn write_node<W: Write>(
             for (index, run) in runs.iter().enumerate() {
                 let positioned = has_glyph_positions(run);
                 let one_list = has_position_list(run);
+                let half_width = places.get(index).copied().flatten();
                 write!(output, "<tspan")?;
-                if let Some(start) = starts.as_ref().and_then(|starts| starts.get(index))
+                if let Some(start) = half_width {
+                    write!(output, " x=\"{}\"", number(start, glyph_precision))?;
+                } else if let Some(start) = starts.as_ref().and_then(|starts| starts.get(index))
                     && index > 0
                 {
                     write!(output, " x=\"{}\"", number(*start, precision))?;
@@ -1113,8 +1120,9 @@ fn write_node<W: Write>(
                 if context.text.font_size.as_deref() != Some(font_size.as_str()) {
                     write!(output, " font-size=\"{font_size}\"")?;
                 }
-                if is_set_closer(run) {
-                    write!(output, " style=\"{}\"", crate::reverse::closer::CLOSER)?;
+                let style = stand_in_style(run, half_width.is_some());
+                if !style.is_empty() {
+                    write!(output, " style=\"{style}\"")?;
                 }
                 if run.bold {
                     write!(output, " font-weight=\"700\"")?;
@@ -1791,6 +1799,107 @@ const STAND_INS: [(&str, &[&str]); 5] = [
     ("cambria", &["Caladea"]),
     ("georgia", &["Gelasio"]),
 ];
+
+/// What the font that is shown in place of a missing one needs to look like
+/// it. The font itself has no such shapes and weights, and stays as it is:
+/// `font-synthesis` keeps browsers from making it heavier still.
+fn stand_in_style(run: &crate::ir::TextRun, half_width: bool) -> String {
+    use crate::ooxml::font_metrics::{east_asian_of, is_cjk, weight_of};
+
+    let mut style = String::new();
+    if is_set_closer(run) {
+        style.push_str(crate::reverse::closer::CLOSER);
+    } else if half_width {
+        style.push_str("font-feature-settings:'hwid'");
+    }
+    let font = if run.text.chars().any(is_cjk) {
+        east_asian_of(&run.font_family)
+    } else {
+        run.font_family.split(',').next().unwrap_or_default()
+    };
+    if !run.bold
+        && let Some(weight) = weight_of(font)
+    {
+        if !style.is_empty() {
+            style.push(';');
+        }
+        style.push_str(&format!(
+            "font-weight:{weight};{}",
+            crate::reverse::closer::AS_IS
+        ));
+    }
+    style
+}
+
+/// Runs with a place for each character in a font that gives every letter half
+/// an em (ＭＳ ゴシック), taken apart at their words, and where these start.
+/// Where that font is missing, a letter of another one is as much as twice as
+/// wide and lay over the next, so each word gets a width to fill instead.
+#[allow(clippy::type_complexity)]
+fn half_width_parts(
+    runs: &[crate::ir::TextRun],
+) -> Option<(Vec<crate::ir::TextRun>, Vec<Option<f64>>)> {
+    use crate::ooxml::font_metrics::FontMetrics;
+
+    let sets_half = |run: &crate::ir::TextRun| {
+        has_position_list(run)
+            && run.text.contains(|c: char| c.is_ascii_alphabetic())
+            && FontMetrics::of(&run.font_family).is_half_width()
+    };
+    if !runs.iter().any(sets_half) {
+        return None;
+    }
+    let (mut parts, mut places) = (Vec::new(), Vec::new());
+    for run in runs {
+        if !sets_half(run) {
+            parts.push(run.clone());
+            places.push(None);
+            continue;
+        }
+        let half = run.font_size / 2.0;
+        let text = run.text.chars().collect::<Vec<_>>();
+        let offsets = &run.glyph_x_offsets;
+        let mut from = 0;
+        while from < text.len() {
+            // A word, or what stands between two.
+            let is_word = text[from].is_ascii_graphic();
+            let to = text[from..]
+                .iter()
+                .position(|character| character.is_ascii_graphic() != is_word)
+                .map_or(text.len(), |length| from + length);
+            let word = &text[from..to];
+            // Letters set wider apart have room enough.
+            let fills = is_word
+                && word.iter().any(char::is_ascii_alphabetic)
+                && offsets[from..to]
+                    .windows(2)
+                    .all(|pair| (pair[1] - pair[0] - half).abs() < half * 0.04);
+            let mut part = run.clone();
+            part.text = word.iter().collect();
+            if fills {
+                part.glyph_x_offsets = Vec::new();
+                part.target_advance = Some(offsets[to - 1] - offsets[from] + half);
+                part.word_spacing = 0.0;
+            } else {
+                part.glyph_x_offsets = offsets[from..to].to_vec();
+            }
+            // What needs no width of its own stays in one piece.
+            match (parts.last_mut(), places.last()) {
+                (Some(last), Some(None)) if !fills && from > 0 => {
+                    let last: &mut crate::ir::TextRun = last;
+                    last.text.push_str(&part.text);
+                    last.glyph_x_offsets.extend(part.glyph_x_offsets);
+                }
+                _ => {
+                    places.push(fills.then(|| offsets[from]));
+                    parts.push(part);
+                }
+            }
+            from = to;
+        }
+    }
+    Some((parts, places))
+}
 
 /// Whether the text is meant for a font that gives kana and brackets less
 /// room than an em. Where that font is missing, one that has such shapes too
@@ -2653,12 +2762,13 @@ mod tests {
     }
 
     #[test]
-    fn closer_japanese_text_asks_for_the_shapes_of_its_kind() {
-        let asks = |family: &str, text: &str| {
+    fn a_font_that_stands_in_for_a_missing_one_has_its_shapes_and_weight() {
+        let style = |family: &str, text: &str, bold: bool| {
             let mut page = Page::new(1, 100.0, 50.0, "test");
             let run = TextRun {
                 text: text.to_owned(),
                 font_family: family.to_owned(),
+                bold,
                 ..TextRun::default()
             };
             page.nodes.push(Node::Text {
@@ -2676,13 +2786,82 @@ mod tests {
             let mut output = Vec::new();
             write_page(&page, &mut output, SvgOptions::default()).unwrap();
             let svg = String::from_utf8(output).unwrap();
-            svg.contains(r#" style="font-feature-settings:'palt'""#)
+            let style = svg.split(" style=\"").nth(1)?;
+            style.split('"').next().map(str::to_owned)
         };
-        assert!(asks("ＭＳ Ｐゴシック, sans-serif", "「図」"));
-        assert!(asks("Arial, HGPｺﾞｼｯｸM, sans-serif", "「図」"));
+        let style = |family, text, bold| style(family, text, bold).unwrap_or_default();
+        let closer = "font-feature-settings:'palt'";
+        assert_eq!(
+            style("ＭＳ Ｐゴシック, sans-serif", "「図」", false),
+            closer
+        );
         // Not Latin text, nor a font that gives each character an em.
-        assert!(!asks("ＭＳ Ｐゴシック, sans-serif", "Total 1"));
-        assert!(!asks("ＭＳ ゴシック, sans-serif", "「図」"));
+        assert_eq!(style("ＭＳ Ｐゴシック, sans-serif", "Total 1", false), "");
+        assert_eq!(style("ＭＳ ゴシック, sans-serif", "「図」", false), "");
+        // The weight is that of the font which sets the text.
+        let heavy = "font-weight:700;font-synthesis:none";
+        let list = "Arial, HGPｺﾞｼｯｸE, sans-serif";
+        assert_eq!(style(list, "「図」", false), format!("{closer};{heavy}"));
+        assert_eq!(style(list, "Total 1", false), "");
+        assert_eq!(style("ＨＧ明朝Ｅ, serif", "図", false), heavy);
+        assert_eq!(
+            style("Calibri Light, sans-serif", "Total 1", false),
+            "font-weight:300;font-synthesis:none"
+        );
+        // Bold text says so itself.
+        assert_eq!(style(list, "「図」", true), closer);
+    }
+
+    #[test]
+    fn a_word_in_a_font_of_half_width_letters_fills_its_width() {
+        let written = |family: &str, text: &str| {
+            let mut page = Page::new(1, 100.0, 50.0, "test");
+            let mut x = 10.0;
+            let offsets = text.chars().map(|character| {
+                let start = x;
+                x += if character.is_ascii() { 5.0 } else { 10.0 };
+                start
+            });
+            let run = TextRun {
+                glyph_x_offsets: offsets.collect(),
+                text: text.to_owned(),
+                font_family: family.to_owned(),
+                font_size: 10.0,
+                ..TextRun::default()
+            };
+            page.nodes.push(Node::Text {
+                id: "a".into(),
+                x: 10.0,
+                y: 10.0,
+                runs: vec![run],
+                anchor: TextAnchor::Start,
+                transform: IDENTITY,
+                opacity: 1.0,
+                stroke: Stroke::default(),
+                clip_id: None,
+                meta: SourceMeta::default(),
+            });
+            let mut output = Vec::new();
+            write_page(&page, &mut output, SvgOptions::default()).unwrap();
+            let svg = String::from_utf8(output).unwrap();
+            svg.split("<tspan").skip(1).map(str::to_owned).collect()
+        };
+        let gothic = "ＭＳ ゴシック, sans-serif";
+        let parts: Vec<String> = written(gothic, "平成H19年 5月");
+        assert_eq!(parts.len(), 3, "{parts:?}");
+        assert!(parts[0].contains(r#" x="10 20">平成<"#), "{parts:?}");
+        for part in [r#" x="30""#, "'hwid'", r#" textLength="15""#, ">H19<"] {
+            assert!(parts[1].contains(part), "{part} {parts:?}");
+        }
+        assert!(
+            parts[2].contains(r#" x="45 55 60 65">年 5月<"#),
+            "{parts:?}"
+        );
+        // Digits fit as they are, and other fonts have other letters.
+        let whole: Vec<String> = written(gothic, "平成19年");
+        assert_eq!(whole.len(), 1, "{whole:?}");
+        let other: Vec<String> = written("Arial, sans-serif", "H19");
+        assert_eq!(other.len(), 1, "{other:?}");
     }
 
     #[test]

@@ -187,6 +187,23 @@ fn rebuilds_a_pptx_slide_as_shapes_text_and_pictures() {
 }
 
 #[test]
+fn the_weight_of_a_font_that_stands_in_is_not_that_of_the_text() {
+    let temporary = TempDir::new().unwrap();
+    let page = |weight: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><text x="10" y="40" font-family="HGPｺﾞｼｯｸE, sans-serif" font-size="20" {weight}>見出し</text></svg>"#
+        );
+        let input = write(&temporary, "page.svg", &svg);
+        let output = temporary.path().join(format!("{}.pptx", weight.len()));
+        svg_to_document(&input, &output, &editable()).unwrap();
+        zip_part(&output, "ppt/slides/slide1.xml")
+    };
+    assert!(page(r#"font-weight="700""#).contains(r#" b="1""#));
+    let stands_in = page(r#"style="font-weight:700;font-synthesis:none""#);
+    assert!(stands_in.contains("見出し") && !stands_in.contains(r#" b="1""#));
+}
+
+#[test]
 fn rebuilds_docx_text_as_paragraphs_over_the_vector_art() {
     let temporary = TempDir::new().unwrap();
     let input = write(&temporary, "page.svg", &mixed_page());

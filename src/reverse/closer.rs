@@ -21,6 +21,10 @@ use crate::ooxml::{attribute, local_name};
 /// What a page asks for the proportional shapes with.
 pub(crate) const CLOSER: &str = "font-feature-settings:'palt'";
 
+/// What a page says beside the weight of the font that is to stand in for a
+/// missing one, which is not the weight of the text.
+pub(crate) const AS_IS: &str = "font-synthesis:none";
+
 /// Moves the characters of such runs where a proportional shape would have
 /// its ink, when the font of the run is not among `fonts`.
 pub(super) fn closer<'a>(svg: &'a [u8], fonts: &Database) -> Cow<'a, [u8]> {
