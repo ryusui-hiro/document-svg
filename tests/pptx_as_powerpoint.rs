@@ -1270,3 +1270,24 @@ fn text_in_a_font_that_is_missing_keeps_its_width_and_its_kind() {
         "{svg}"
     );
 }
+
+#[test]
+fn bullets_are_as_large_as_in_wingdings() {
+    let item = |code: &str| {
+        let bullet = format!(r#"<a:buFont typeface="Wingdings"/><a:buChar char="{code}"/>"#);
+        // The page has the size that most of its text has.
+        let text = format!(r#"<a:p>{}</a:p>"#, run(10, "text")).repeat(4);
+        let item = format!(r#"<a:p><a:pPr>{bullet}</a:pPr>{}</a:p>"#, run(10, "item"));
+        slide(&text_box([100.0, 100.0, 300.0, 200.0], &(text + &item)))
+    };
+    for (code, character, size) in [("n", '■', 11.96), ("l", '●', 13.47), ("\u{a7}", '▪', 11.69)]
+    {
+        let svg = item(code);
+        let at = svg.find(&format!(">{character}<")).unwrap();
+        let bullet = &svg[svg[..at].rfind("<tspan").unwrap()..at];
+        let drawn = attribute(bullet, "font-size").unwrap().parse::<f64>();
+        assert!(close(drawn.unwrap(), size), "{svg}");
+        // Arial and Liberation Sans have the sign in the same size.
+        assert!(bullet.contains("Arial"), "{svg}");
+    }
+}

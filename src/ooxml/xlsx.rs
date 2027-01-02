@@ -18,7 +18,7 @@ use crate::ooxml::chart::{ChartData, ChartSeries};
 use crate::ooxml::font_metrics::{FontMetrics, reach_of, with_fallback};
 use crate::ooxml::line_break::breaks_between;
 use crate::ooxml::pptx::Theme;
-use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill};
+use crate::ooxml::xlsx_cell_look::{CellBorder, CellFill, GradientFill, settle_lines};
 use crate::ooxml::xlsx_color::{DEFAULT_PALETTE, Palette, pattern_color};
 use crate::ooxml::xlsx_comments::{CommentPaper, comment_pages, parse_comments};
 use crate::ooxml::xlsx_drawing::{
@@ -9363,6 +9363,7 @@ impl Sheet {
         if ((content_scale - 1.0).abs() > 1e-12 || offset_x.abs() > 1e-12 || offset_y.abs() > 1e-12)
             && !page.nodes.is_empty()
         {
+            settle_lines(&mut page.nodes, content_scale);
             page.nodes = vec![Node::Group {
                 id: format!("sheet-region-{page_number}"),
                 nodes: std::mem::take(&mut page.nodes),

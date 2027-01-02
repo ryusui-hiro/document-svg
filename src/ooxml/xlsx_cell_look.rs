@@ -8,7 +8,7 @@ use super::xlsx_turned::Slant;
 use super::{attribute, parse_f64};
 use crate::ir::{
     GradientStop, IDENTITY, LinearGradient, Matrix, Node, Page, Paint, SourceMeta, Stroke,
-    TilingPatternDefinition,
+    TilingPatternDefinition, compose,
 };
 
 /// `<border>`: the sides of a cell and its diagonals.
@@ -27,6 +27,49 @@ pub(super) struct CellBorder {
     rising: bool,
     /// From the top left to the bottom right.
     falling: bool,
+}
+
+/// How wide Excel prints a thin line, in points.
+const THIN: f64 = 0.96;
+
+/// How far right and down of the edges of the cells, in points of the paper,
+/// Excel prints their lines and fills.
+const BEYOND_EDGE: f64 = 0.5;
+
+/// Moves the lines and fills of cells to where Excel prints them. `scale` is
+/// the one that the sheet is printed in. Text and pictures stay.
+pub(super) fn settle_lines(nodes: &mut [Node], scale: f64) {
+    for node in nodes {
+        match node {
+            Node::Group { nodes, .. } => settle_lines(nodes, scale),
+            Node::Path {
+                id, d, transform, ..
+            } if id.starts_with("cell-border-") || id.starts_with("cell-fill-") => {
+                let by = BEYOND_EDGE / scale;
+                match shifted(d, by).filter(|_| *transform == IDENTITY) {
+                    Some(there) => *d = there,
+                    None => *transform = compose([1.0, 0.0, 0.0, 1.0, by, by], *transform),
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Path data moved by the same way right and down, where it has only straight
+/// lines between points of the page.
+fn shifted(d: &str, by: f64) -> Option<String> {
+    let mut moved = String::with_capacity(d.len() + 16);
+    for word in d.split_ascii_whitespace() {
+        if !moved.is_empty() {
+            moved.push(' ');
+        }
+        match word {
+            "M" | "L" | "H" | "V" | "Z" => moved.push_str(word),
+            number => moved.push_str(&fmt(number.parse::<f64>().ok()? + by)),
+        }
+    }
+    Some(moved)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,16 +92,16 @@ impl BorderLine {
         let (width, dashes): (f64, &'static [f64]) = match style? {
             "none" => return None,
             "hair" => (0.25, &[]),
-            "medium" => (1.5, &[]),
-            "thick" => (2.25, &[]),
-            "dotted" => (0.75, DOTTED),
-            "dashed" => (0.75, DASHED),
-            "dashDot" => (0.75, DASH_DOT),
-            "dashDotDot" => (0.75, DASH_DOT_DOT),
-            "mediumDashed" => (1.5, LONG_DASHED),
-            "mediumDashDot" | "slantDashDot" => (1.5, DASH_DOT),
-            "mediumDashDotDot" => (1.5, DASH_DOT_DOT),
-            _ => (0.75, &[]),
+            "medium" => (2.0 * THIN, &[]),
+            "thick" => (3.0 * THIN, &[]),
+            "dotted" => (THIN, DOTTED),
+            "dashed" => (THIN, DASHED),
+            "dashDot" => (THIN, DASH_DOT),
+            "dashDotDot" => (THIN, DASH_DOT_DOT),
+            "mediumDashed" => (2.0 * THIN, LONG_DASHED),
+            "mediumDashDot" | "slantDashDot" => (2.0 * THIN, DASH_DOT),
+            "mediumDashDotDot" => (2.0 * THIN, DASH_DOT_DOT),
+            _ => (THIN, &[]),
         };
         Some(Self {
             color: "#000000".into(),

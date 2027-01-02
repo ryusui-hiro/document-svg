@@ -13,12 +13,13 @@ use super::text_effects::TextEffects;
 use super::underline::Underline;
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
+use crate::ooxml::arabic;
 use crate::ooxml::font_metrics::{
     FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_gone, is_known,
     is_latin_only, is_shared_mark, line_of, plain_name, stack_of, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
-use crate::ooxml::symbol_font::symbol_font_text;
+use crate::ooxml::symbol_font::{drawn_as, symbol_font_text};
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
 
 /// The fonts of a document that names none.
@@ -156,11 +157,17 @@ impl Fonts {
             };
             // The font of another name that the document tells stands for one
             // that is not at hand.
+            let gone = is_gone(&plain_name(named));
             let other = theme
                 .other_names
                 .get(named)
-                .filter(|_| !is_known(named) || is_gone(&plain_name(named)));
-            let named = other.map_or(named, String::as_str);
+                .filter(|_| !is_known(named) || gone);
+            let named = match other {
+                Some(other) => other.as_str(),
+                // The document tells nothing of its look.
+                None if gone => "SimSun",
+                None => named,
+            };
             (!named.is_empty()).then(|| named.to_owned())
         };
         let latin = name(&self.latin).or_else(|| name(&self.beyond_ascii));
@@ -679,7 +686,7 @@ impl Run {
     }
 
     /// Puts runs together that Word split only for its own bookkeeping, so
-    /// that the characters on both sides of a split are kerned.
+    /// that the characters on both sides of a split are kerned or joined.
     pub(super) fn joined(runs: Vec<Self>) -> Vec<Self> {
         let mut joined = Vec::<Self>::with_capacity(runs.len());
         for run in runs {
@@ -712,7 +719,8 @@ impl Run {
                 && !run.horizontal_in_vertical
                 && !run.text.contains(is_private)
         };
-        self.is_kerned()
+        // Arabic letters join across such a split.
+        (self.is_kerned() || (arabic::joins(&self.text) && arabic::joins(&next.text)))
             && stands_for_text(self)
             && stands_for_text(next)
             && self.style_id == next.style_id
@@ -833,10 +841,49 @@ impl Run {
         result
     }
 
+    /// The run in pieces, those of digits in the font of Latin letters, as Word
+    /// shows them where it lacks the font for complex scripts.
+    fn with_digits_apart(self) -> Vec<Self> {
+        let characters = self.text.chars().collect::<Vec<_>>();
+        let is_digit = |index: usize| (characters.get(index)).is_some_and(char::is_ascii_digit);
+        let mut pieces = Vec::<(bool, String)>::new();
+        for (index, &character) in characters.iter().enumerate() {
+            let number = is_digit(index)
+                || matches!(character, '.' | ',')
+                    && index > 0
+                    && is_digit(index - 1)
+                    && is_digit(index + 1);
+            match pieces.last_mut() {
+                Some((last, text)) if *last == number => text.push(character),
+                _ => pieces.push((number, character.into())),
+            }
+        }
+        if !pieces.iter().any(|(number, _)| *number) {
+            return vec![self];
+        }
+        let piece = |(number, text): (bool, String)| {
+            let mut run = self.with_text(text);
+            if number {
+                run.fonts.complex.clone_from(&self.fonts.latin);
+            }
+            run
+        };
+        pieces.into_iter().map(piece).collect()
+    }
+
     /// The run in the pieces that one font each draws, or the run alone: those
     /// of ASCII, of other scripts, and of East Asian ones where the Latin
     /// font would draw these too.
     pub(super) fn by_font(self, theme: &Theme) -> Vec<Self> {
+        let lacks_font =
+            (self.fonts.complex.as_ref()).is_some_and(|font| theme.missing_complex.contains(font));
+        if self.look.complex == Some(true)
+            && self.note.is_none()
+            && lacks_font
+            && !self.fonts.settled(theme).missing
+        {
+            return self.with_digits_apart();
+        }
         let fonts = self.fonts.settled(theme);
         let beyond = fonts.beyond_ascii.is_some() && fonts.beyond_ascii != fonts.latin;
         let doubles = fonts.east_asian.is_some()
@@ -932,7 +979,15 @@ impl Run {
     }
 
     pub(super) fn into_text_run(self) -> TextRun {
-        self.run
+        let mut run = self.run;
+        if let Some(drawn) =
+            (self.fonts.latin.as_deref()).and_then(|font| drawn_as(font, &run.text))
+        {
+            drawn.font_family.clone_into(&mut run.font_family);
+            run.baseline_shift += run.font_size * drawn.raised;
+            run.font_size *= drawn.scale;
+        }
+        run
     }
 
     pub(super) fn same_look(&self, other: &Self) -> bool {
@@ -1033,6 +1088,27 @@ impl Run {
         // Raised text reaches further up, and less far down.
         let offset = self.raised - stands.offset(above, below);
         ((above + offset).max(0.0), (below - offset).max(0.0))
+    }
+
+    /// Whether its font has no Arabic letters, and Word takes those of Arial.
+    fn lacks_arabic(&self) -> bool {
+        (self.fonts.latin.as_deref()).is_some_and(|font| arabic::is_lacked_by(&plain_name(font)))
+    }
+
+    /// Whether it has Arabic letters, and all their widths are known.
+    pub(super) fn joins_as_known(&self) -> bool {
+        arabic::joins(&self.text) && (self.lacks_arabic() || self.measure().knows_arabic())
+    }
+
+    /// The same of one of its characters, in the font that draws it.
+    pub(super) fn reach_of(&self, character: char, stands: Stands) -> (f64, f64) {
+        let is_lacking = arabic::is_letter(character) && self.lacks_arabic();
+        if is_lacking {
+            let mut run = self.with_text(character);
+            run.fonts.latin = Some("Arial".to_owned());
+            return run.reach(false, stands);
+        }
+        self.reach(self.fonts.draws_east_asian(character), stands)
     }
 
     /// How far above the baseline the rule over the notes of a page stands.
@@ -1205,13 +1281,26 @@ impl Measure {
     }
 
     pub(super) fn text(&self, text: &str) -> f64 {
-        text.chars().map(|character| self.advance(character)).sum()
+        self.joined(text)
+            .into_iter()
+            .map(|character| self.advance(character))
+            .sum()
+    }
+
+    /// As [`FontMetrics::joined`].
+    pub(super) fn joined(&self, text: &str) -> Vec<char> {
+        self.metrics.joined(text)
     }
 
     /// Whether another font would set the text at another width.
     pub(super) fn gives_width(&self, text: &str) -> bool {
         self.metrics.gives_width(text)
             || ((self.scale - 1.0).abs() > 1e-6 && text.chars().any(|c| !c.is_whitespace()))
+    }
+
+    /// As [`FontMetrics::knows_arabic`].
+    fn knows_arabic(&self) -> bool {
+        self.metrics.knows_arabic()
     }
 
     pub(super) fn is_far_apart(&self) -> bool {

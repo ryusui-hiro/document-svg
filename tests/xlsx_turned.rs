@@ -82,6 +82,8 @@ fn cells(styles: &[usize]) -> String {
     format!(r#"<sheetData><row r="1" ht="50" customHeight="1">{cells}</row></sheetData>"#)
 }
 
+/// The points of a line, from the edges of the cells: Excel prints it half a
+/// point to the right of them and below them.
 fn outline(svg: &str, id: &str) -> Option<Vec<f64>> {
     let at = svg.find(&format!("id=\"{id}\""))?;
     let rest = &svg[at..];
@@ -89,7 +91,8 @@ fn outline(svg: &str, id: &str) -> Option<Vec<f64>> {
     let path = rest[start..].split('"').next()?;
     Some(
         path.split_whitespace()
-            .filter_map(|part| part.parse().ok())
+            .filter_map(|part| part.parse::<f64>().ok())
+            .map(|at| at - 0.5)
             .collect(),
     )
 }
@@ -236,4 +239,18 @@ fn empty_cells_have_the_format_of_their_row_or_column() {
     assert_eq!(filled(&sheet(1)), [(1, 2), (3, 1), (3, 2), (3, 3), (4, 2)]);
     // White on white paper is not drawn.
     assert_eq!(filled(&sheet(2)), [(3, 1), (3, 2), (3, 3)]);
+}
+
+#[test]
+fn the_lines_of_cells_are_as_wide_as_excel_prints_them() {
+    for (style, width) in [("thin", "0.96"), ("medium", "1.92"), ("thick", "2.88")] {
+        let lines = THIN.replace("thin", style);
+        let pages = convert(&lines, &[(1, 0)], &cells(&[1]));
+        let (_, line) = pages[0].split_once("id=\"cell-border-1-1-0\"").unwrap();
+        let line = &line[..line.find('>').unwrap()];
+        assert!(
+            line.contains(&format!("stroke-width=\"{width}\"")),
+            "{line}"
+        );
+    }
 }

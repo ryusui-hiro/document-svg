@@ -13,7 +13,7 @@ use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
 use crate::ooxml::font_metrics::{FontMetrics, before, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
-use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
+use crate::ooxml::symbol_font::{drawn_as, symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_upright_in_shape;
 
 /// The distance of the tab stops a paragraph does not set itself.
@@ -382,7 +382,19 @@ pub(super) fn lay_out_text(
             }
         };
         // Wingdings draws these smaller than a text font does.
+        let drawn = match source {
+            Bullet::Character(character) if *character != bullet => drawn_as(
+                paragraph
+                    .bullet_font
+                    .as_deref()
+                    .or(style.bullet_font.as_deref())
+                    .unwrap_or("Symbol"),
+                &bullet,
+            ),
+            _ => None,
+        };
         let bullet_scale = match source {
+            _ if drawn.is_some() => 1.0,
             Bullet::Character(character)
                 if *character != bullet && matches!(bullet.as_str(), "●" | "■" | "◆") =>
             {
@@ -414,7 +426,7 @@ pub(super) fn lay_out_text(
                 .bullet_size
                 .or(style.bullet_size)
                 .map_or(size, |share| share.points(size));
-            let run = TextRun {
+            let mut run = TextRun {
                 font_family: bullet_font.unwrap_or_else(|| {
                     first.map_or_else(String::new, |run| run.run.font_family.clone())
                 }),
@@ -432,6 +444,11 @@ pub(super) fn lay_out_text(
                 text: bullet,
                 ..TextRun::default()
             };
+            if let Some(drawn) = &drawn {
+                drawn.font_family.clone_into(&mut run.font_family);
+                run.baseline_shift = size * drawn.raised;
+                run.font_size = size * drawn.scale;
+            }
             let metrics = metrics_of(&run);
             let width = run.font_size
                 * run

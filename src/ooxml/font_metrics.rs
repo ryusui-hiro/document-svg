@@ -17,7 +17,7 @@ use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider};
 use unicode_normalization::UnicodeNormalization;
 
-use super::text_advance_factor;
+use super::{arabic, text_advance_factor};
 
 /// The widths, one face a line; the file says how it is written.
 const WIDTHS: &str = include_str!("font_widths.txt");
@@ -882,11 +882,14 @@ impl FontMetrics {
     /// The advance of `character` in the East Asian font, or in the Latin one.
     pub(crate) fn advance_in(self, character: char, wide: bool) -> f64 {
         let general = text_advance_factor(character);
-        // Word prints the no-break hyphen as a hyphen.
-        let character = if character == '\u{2011}' {
-            '-'
-        } else {
-            character
+        let character = match character {
+            // Word prints the no-break hyphen as a hyphen.
+            '\u{2011}' => '-',
+            // Fonts have an en space as wide as the dash of that name, and a
+            // figure space as wide as a digit.
+            '\u{2000}' | '\u{2002}' if !wide => '\u{2013}',
+            '\u{2007}' if !wide => '0',
+            _ => character,
         };
         if general <= 0.0 || character == '\t' {
             return general;
@@ -908,6 +911,11 @@ impl FontMetrics {
         let known = known.or_else(|| {
             let held = Known::Held(self.held.filter(|_| !wide)?);
             held.with(|family| family.face(self.bold, self.italic).advance(character))
+        });
+        // Office takes these letters from Arial where the font has none.
+        let known = known.or_else(|| {
+            let arial = built("arial").filter(|_| !wide && arabic::is_letter(character))?;
+            arial.face(self.bold, false).advance(character)
         });
         let known = known.or_else(|| match self.latin {
             Some(Metrics::Known(family)) if !wide && character < '\u{530}' => {
@@ -962,6 +970,11 @@ impl FontMetrics {
             && (self.is_particular()
                 || (matches!(self.latin, Some(Metrics::Known(Known::Built(family))) if family.apart)
                     && text.chars().all(|character| self.holds(character))))
+    }
+
+    /// Whether the widths of its joined Arabic letters are known.
+    pub(crate) fn knows_arabic(self) -> bool {
+        self.latin_holds('\u{fe91}')
     }
 
     /// Whether the letters of another font have to be drawn much narrower or
@@ -1033,7 +1046,26 @@ impl FontMetrics {
 
     /// The width of `text` at a font size of 1.
     pub(crate) fn width(self, text: &str) -> f64 {
-        text.chars().map(|character| self.advance(character)).sum()
+        self.joined(text)
+            .into_iter()
+            .map(|character| self.advance(character))
+            .sum()
+    }
+
+    /// The characters to measure for those of `text`: Arabic letters as they
+    /// are joined, as far as the widths of those shapes are known.
+    pub(crate) fn joined(self, text: &str) -> Vec<char> {
+        if arabic::joins(text) {
+            let own = self.latin_holds('\u{628}');
+            let arial = built("arial").filter(|_| !own);
+            arabic::joined(text, |shape| {
+                self.latin_holds(shape)
+                    || arial
+                        .is_some_and(|arial| arial.face(self.bold, false).advance(shape).is_some())
+            })
+        } else {
+            text.chars().collect()
+        }
     }
 
     /// Whether the font is an East Asian one that gives each letter half an em.
@@ -1086,7 +1118,14 @@ pub(crate) fn with_fallback(name: &str) -> String {
         "yu gothic",
         "biz ud",
     ]) || (lower.starts_with("hg") && has(&["gothic"]));
-    let fallback = if japanese_serif {
+    // Those with narrow kana: without the font, Linux has the IPA fonts for
+    // them, whose brackets have no empty half either.
+    let narrow = lower.contains('ｐ') || lower.starts_with("hgp") || has(&["ms p"]);
+    let fallback = if japanese_serif && narrow {
+        "'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif CJK JP', IPAPMincho, serif"
+    } else if japanese_sans && narrow {
+        "'Hiragino Sans', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', IPAPGothic, sans-serif"
+    } else if japanese_serif {
         "'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif CJK JP', serif"
     } else if japanese_sans {
         "'Hiragino Sans', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', sans-serif"

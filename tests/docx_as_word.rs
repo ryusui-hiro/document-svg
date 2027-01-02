@@ -3212,8 +3212,11 @@ fn a_chinese_font_that_windows_has_no_more_is_as_high_as_what_word_shows_for_it(
         .remove(0);
         position_of(&svg, "第二") - position_of(&svg, "第一")
     };
-    // Microsoft YaHei, or the font that the document names beside it.
-    assert!(close(gap(""), 17.16), "{}", gap(""));
+    // SimSun where the document tells nothing of the font, or else Microsoft
+    // YaHei or the font that it names beside it.
+    assert!(close(gap(""), 13.0), "{}", gap(""));
+    let listed = r#"<w:font w:name="仿宋_GB2312"><w:charset w:val="86"/><w:family w:val="modern"/></w:font>"#;
+    assert!(close(gap(listed), 17.16), "{}", gap(listed));
     let other = r#"<w:font w:name="仿宋_GB2312"><w:altName w:val="仿宋"/></w:font>"#;
     assert!(close(gap(other), 13.0), "{}", gap(other));
 }
@@ -3859,4 +3862,239 @@ fn a_wavy_border_is_a_thin_line_up_and_down() {
     let plain = pages(&(paragraph("Above") + &paragraph("Below"))).remove(0);
     let room = position(&wave, "Below").1 - position(&plain, "Below").1;
     assert!((3.0..6.0).contains(&room), "{room}");
+}
+
+#[test]
+fn the_text_of_a_header_goes_round_a_picture_of_a_later_paragraph() {
+    // The picture hangs on the second paragraph and starts above the first.
+    let shape = |wrap: &str| {
+        format!(
+            r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>-254000</wp:posOffset></wp:positionV><wp:extent cx="508000" cy="635000"/>{wrap}<a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#
+        )
+    };
+    let starts = |wrap: &str| {
+        let header = format!(
+            r#"<w:hdr xmlns:w="w" xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps">{}<w:p>{}<w:r><w:t>second</w:t></w:r></w:p></w:hdr>"#,
+            paragraph("first"),
+            shape(wrap)
+        );
+        let styles = arial("<w:pPrDefault/>", "");
+        let svg = pages_with(
+            &paragraph("text"),
+            r#"<w:headerReference w:type="default" r:id="header"/>"#,
+            &[
+                ("word/styles.xml", styles.as_bytes()),
+                ("word/header.xml", header.as_bytes()),
+            ],
+        )
+        .remove(0);
+        (position(&svg, "first").0, position(&svg, "second").0)
+    };
+    let (left, _) = starts("<wp:wrapNone/>");
+    let (first, second) = starts(r#"<wp:wrapSquare wrapText="bothSides"/>"#);
+    assert!(close(first, left + 40.0), "{first} {left}");
+    assert!(close(second, first), "{second} {first}");
+}
+
+#[test]
+fn a_missing_chinese_font_is_shown_as_word_shows_it() {
+    let table = r#"<w:fonts xmlns:w="w"><w:font w:name="NoSuchSong"><w:charset w:val="86"/><w:family w:val="roman"/></w:font><w:font w:name="NoSuchHei"><w:charset w:val="86"/><w:family w:val="auto"/></w:font><w:font w:name="仿宋_GB2312"><w:charset w:val="86"/><w:family w:val="modern"/></w:font></w:fonts>"#;
+    let shown = |name: &str, table: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:eastAsia="{name}" w:hint="eastAsia"/></w:rPr><w:t>汉字</w:t></w:r></w:p>"#
+        );
+        arial_pages(&body, &[("word/fontTable.xml", table.as_bytes())]).remove(0)
+    };
+    for (name, font) in [
+        ("NoSuchSong", "SimSun"),
+        ("NoSuchHei", "Microsoft YaHei"),
+        ("仿宋_GB2312", "Microsoft YaHei"),
+    ] {
+        let svg = shown(name, table);
+        assert!(svg.contains(font) && !svg.contains(name), "{name}: {svg}");
+    }
+    // With nothing said about it, Word takes SimSun.
+    let svg = shown("楷体_GB2312", r#"<w:fonts xmlns:w="w"/>"#);
+    assert!(svg.contains("SimSun"), "{svg}");
+}
+
+#[test]
+fn an_en_space_is_as_wide_as_the_dash_of_its_font() {
+    // Five of 0.556 em, as in an empty field of a form.
+    let body = format!(
+        r#"<w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t xml:space="preserve">{}</w:t></w:r><w:r><w:t>end</w:t></w:r></w:p>"#,
+        "\u{2002}".repeat(5)
+    );
+    let svg = arial_pages(&body, &[]).remove(0);
+    let (_, mark) = svg.split_once("docx-highlight").unwrap();
+    let path = attribute(mark, "d").unwrap();
+    let (_, path) = path.split_once('h').unwrap();
+    let wide = path.split(|c: char| c.is_ascii_alphabetic()).next();
+    let wide = wide.unwrap().parse::<f64>().unwrap();
+    assert!(close(wide, 27.8), "{wide}");
+}
+
+#[test]
+fn bullets_are_as_large_as_in_the_symbol_fonts() {
+    for (code, font, character, size) in [
+        ("\u{f0b7}", "Symbol", '•', 13.17),
+        ("\u{f06e}", "Wingdings", '■', 11.96),
+        ("\u{f06c}", "Wingdings", '●', 13.47),
+        ("\u{f0a7}", "Wingdings", '▪', 11.69),
+    ] {
+        let numbering = format!(
+            r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="{code}"/><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#
+        );
+        let item = formatted(
+            r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
+            "item",
+        );
+        let svg = arial_pages(&item, &[("word/numbering.xml", numbering.as_bytes())]).remove(0);
+        let bullet = spans(&svg, &character.to_string())[0];
+        let drawn = attribute(bullet, "font-size").unwrap().parse::<f64>();
+        assert!(close(drawn.unwrap(), size), "{font}: {svg}");
+        // It changes neither the line nor the text beside it.
+        let (_, y) = position(&svg, "item");
+        let plain = position(&arial_pages(&paragraph("item"), &[])[0], "item").1;
+        assert!(y >= plain - 0.01, "{y} {plain}");
+    }
+}
+
+/// How wide the highlight behind a run with these properties and text is.
+fn marked_width(properties: &str, text: &str) -> f64 {
+    let body = format!(
+        r#"<w:p><w:r><w:rPr>{properties}<w:highlight w:val="yellow"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+    );
+    let table =
+        r#"<w:fonts xmlns:w="w"><w:font w:name="B Zar"><w:charset w:val="B2"/></w:font></w:fonts>"#;
+    let svg = arial_pages(&body, &[("word/fontTable.xml", table.as_bytes())]).remove(0);
+    let (_, mark) = svg.split_once("docx-highlight").unwrap();
+    let path = attribute(mark, "d").unwrap();
+    let (_, path) = path.split_once('h').unwrap();
+    let wide = path.split(|c: char| c.is_ascii_alphabetic()).next();
+    wide.unwrap().parse().unwrap()
+}
+
+#[test]
+fn arabic_letters_are_as_wide_as_they_are_joined() {
+    let arial = r#"<w:rFonts w:cs="Arial"/><w:rtl/>"#;
+    let wide = |text: &str| marked_width(arial, text);
+    // The shapes at the start and inside of a word are narrow in Arial, the
+    // one at its end is not.
+    assert!(close(wide("ببب"), 12.01), "{}", wide("ببب"));
+    assert!(close(wide("ب"), 7.13), "{}", wide("ب"));
+    // Lam and alef are one sign.
+    assert!(close(wide("لا"), 5.44), "{}", wide("لا"));
+    // They join across runs that look the same.
+    let split = wide(&format!(
+        "ببب</w:t></w:r><w:r><w:rPr>{arial}<w:highlight w:val=\"yellow\"/></w:rPr><w:t>ببب"
+    ));
+    assert!(close(split, wide("بببببب")), "{split}");
+    // Word shows Arial for a font that the computer lacks.
+    let missing = marked_width(r#"<w:rFonts w:cs="B Zar"/><w:rtl/>"#, "ببب");
+    assert!(close(missing, 12.01), "{missing}");
+}
+
+#[test]
+fn the_number_of_a_note_can_stand_in_a_table() {
+    let cell = |run: &str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/></w:tcPr><w:p>{run}</w:p></w:tc>"#)
+    };
+    let notes = format!(
+        r#"<w:footnotes xmlns:w="w"><w:footnote w:id="1"><w:p/><w:tbl><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl><w:p/></w:footnote></w:footnotes>"#,
+        cell("<w:r><w:footnoteRef/></w:r>"),
+        cell("<w:r><w:t>note</w:t></w:r>")
+    );
+    let body = r#"<w:p><w:r><w:t>text</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>"#;
+    let svg = arial_pages(body, &[("word/footnotes.xml", notes.as_bytes())]).remove(0);
+    let (number, note) = (position(&svg, "1"), position(&svg, "note"));
+    assert!(number.0 < note.0, "{svg}");
+    assert_eq!(svg.matches(">1<").count(), 2, "{svg}");
+}
+
+#[test]
+fn an_indent_that_hangs_by_a_twip_is_a_tab_stop() {
+    let tab = |indent: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="1000"/></w:tabs><w:ind w:left="0" {indent}/></w:pPr><w:r><w:tab/><w:t>text</w:t></w:r></w:p>"#
+        );
+        position(&arial_pages(&body, &[])[0], "text").0
+    };
+    assert!(close(tab(""), tab(r#"w:hanging="2""#) + 50.0));
+}
+
+#[test]
+fn a_header_is_found_by_any_prefix_of_the_relationships() {
+    // Python's ElementTree writes `ns1:id` for `r:id`.
+    let header = format!(r#"<w:hdr xmlns:w="w">{}</w:hdr>"#, paragraph("above"));
+    let svg = pages_with(
+        &paragraph("text"),
+        r#"<w:headerReference w:type="default" xmlns:ns1="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ns1:id="header"/>"#,
+        &[("word/header.xml", header.as_bytes())],
+    )
+    .remove(0);
+    assert!(svg.contains("above"), "{svg}");
+}
+
+#[test]
+fn digits_are_in_the_latin_font_where_the_arabic_one_is_missing() {
+    let table = r#"<w:fonts xmlns:w="w"><w:font w:name="B Zar"><w:altName w:val="Courier New"/><w:charset w:val="B2"/></w:font></w:fonts>"#;
+    let shown = |fonts: &str| {
+        let run = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts {fonts}/><w:rtl/></w:rPr><w:t>ببب 1.5</w:t></w:r></w:p>"#
+        );
+        arial_pages(&run, &[("word/fontTable.xml", table.as_bytes())]).remove(0)
+    };
+    let missing = shown(r#"w:ascii="Georgia" w:cs="B Zar""#);
+    let (before, _) = missing.split_once(">1.5<").unwrap();
+    let (_, number) = before.rsplit_once("<tspan").unwrap();
+    assert!(number.contains("Georgia"), "{missing}");
+    // That font has digits of its own.
+    let known = shown(r#"w:ascii="Georgia" w:cs="Courier New""#);
+    assert!(!known.contains("Georgia"), "{known}");
+}
+
+#[test]
+fn arabic_letters_take_the_height_of_arial_from_a_font_without_them() {
+    let first = |text: &str| {
+        let line = |text: &str| {
+            format!(
+                r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Aptos" w:cs="Aptos"/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+            )
+        };
+        let body = line(text) + &paragraph("next");
+        position(&arial_pages(&body, &[])[0], "next").1
+    };
+    // 1.149 instead of 1.221 em; a full stop is of the font itself.
+    assert!(
+        close(first("ببب"), first("text") - 1.44),
+        "{} {}",
+        first("ببب"),
+        first("text")
+    );
+    assert!(first("ببب.") > first("text") - 0.1);
+}
+
+#[test]
+fn a_line_of_arabic_keeps_its_width_as_a_whole() {
+    let run = |text: &str| {
+        format!(
+            r#"<w:r><w:rPr><w:rFonts w:cs="Arial"/><w:rtl/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#
+        )
+    };
+    let latin = r#"<w:r><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr><w:t>ABC</w:t></w:r>"#;
+    let paragraph = |runs: &str| format!("<w:p><w:pPr><w:bidi/></w:pPr>{runs}</w:p>");
+    // Another font must not run over the margin. The runs change places, so
+    // the line has one width.
+    let mixed = arial_pages(&paragraph(&(run("ببب ") + latin)), &[]).remove(0);
+    let (_, line) = mixed.split_once("<text").unwrap();
+    let (line, runs) = line.split_once('>').unwrap();
+    let wide: f64 = attribute(line, "textLength").unwrap().parse().unwrap();
+    assert!(close(wide, 12.01 + 2.78 + 20.56), "{mixed}");
+    assert!(line.contains("spacingAndGlyphs"), "{mixed}");
+    assert!(!runs.contains("textLength"), "{mixed}");
+    // Widths that are not known stay open.
+    let unknown = run("ببب").replace("Arial", "Tahoma");
+    let unknown = arial_pages(&paragraph(&unknown), &[]).remove(0);
+    assert!(!unknown.contains("textLength"), "{unknown}");
 }

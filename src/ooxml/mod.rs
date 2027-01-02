@@ -1,3 +1,4 @@
+pub(crate) mod arabic;
 pub(crate) mod chart;
 mod compound_line;
 pub(crate) mod docx;
@@ -33,8 +34,7 @@ pub(crate) use package::{
     resolve_part_target,
 };
 pub(crate) use xml::{
-    attribute, color_from_hex, local_name, parse_f64, parse_i64, qualified_attribute,
-    relationship_attribute,
+    attribute, color_from_hex, local_name, parse_f64, parse_i64, relationship_attribute,
 };
 
 /// Resolve an XML entity reference such as `&amp;` to the text it stands for.
@@ -165,6 +165,17 @@ pub(crate) fn text_advance_factor(character: char) -> f64 {
     // The full-width space of Japanese and Chinese text.
     if character == '\u{3000}' {
         return 1.0;
+    }
+    // The spaces that are made for a width.
+    match character {
+        '\u{2000}' | '\u{2002}' => return 0.5,
+        '\u{2001}' | '\u{2003}' => return 1.0,
+        '\u{2004}' => return 1.0 / 3.0,
+        '\u{2005}' => return 0.25,
+        '\u{2006}' => return 1.0 / 6.0,
+        '\u{2009}' => return 0.2,
+        '\u{200a}' => return 0.1,
+        _ => {}
     }
     if character.is_whitespace() {
         return 0.28;

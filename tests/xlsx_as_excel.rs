@@ -170,18 +170,22 @@ fn merged_cells_have_the_lines_of_every_cell_on_their_edge() {
         "",
     );
     let svg = &pages[0];
-    // The right side is that of C1; B1 has no line above or below.
-    assert_eq!(numbers(attribute(svg, "cell-border-1-1-1", "d"))[0], 154.8);
-    assert_eq!(attribute(svg, "cell-border-1-1-2", "d"), "M 0 0 L 51.6 0");
+    // Excel prints lines half a point beyond the edges of the cells. The right
+    // side is that of C1; B1 has no line above or below.
+    assert_eq!(numbers(attribute(svg, "cell-border-1-1-1", "d"))[0], 155.3);
+    assert_eq!(
+        attribute(svg, "cell-border-1-1-2", "d"),
+        "M 0.5 0.5 L 52.1 0.5"
+    );
     assert_eq!(
         attribute(svg, "cell-border-1-3-2", "d"),
-        "M 103.2 0 L 154.8 0"
+        "M 103.7 0.5 L 155.3 0.5"
     );
     // A file with the first cell alone has its lines all around.
     let (pages, _) = convert(CALIBRI, &sheet(r#"<c r="A1" s="1"><v>1</v></c>"#), "");
     assert_eq!(
         attribute(&pages[0], "cell-border-1-1-2", "d"),
-        "M 0 0 L 154.8 0"
+        "M 0.5 0.5 L 155.3 0.5"
     );
 }
 

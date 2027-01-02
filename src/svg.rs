@@ -1045,8 +1045,15 @@ fn write_node<W: Write>(
             let (runs, places) = parts
                 .as_ref()
                 .map_or((runs, &[][..]), |(runs, places)| (runs, places.as_slice()));
-            let starts = run_starts(*x, anchor, runs);
-            let anchor = starts.as_ref().map_or(anchor, |_| &TextAnchor::Start);
+            let whole = joined_width(runs);
+            let (starts, anchor) = match run_starts(*x, anchor, runs) {
+                _ if whole.is_some() => (None, anchor),
+                Some(starts) => (Some(starts), &TextAnchor::Start),
+                None => match backward_starts(*x, anchor, runs) {
+                    Some(starts) => (Some(starts), &TextAnchor::End),
+                    None => (None, anchor),
+                },
+            };
             let x = starts
                 .as_ref()
                 .and_then(|starts| starts.first())
@@ -1061,6 +1068,13 @@ fn write_node<W: Write>(
                 TextAnchor::Start => {}
                 TextAnchor::Middle => write!(output, " text-anchor=\"middle\"")?,
                 TextAnchor::End => write!(output, " text-anchor=\"end\"")?,
+            }
+            if let Some(whole) = whole {
+                let whole = number(whole, precision);
+                write!(
+                    output,
+                    " textLength=\"{whole}\" lengthAdjust=\"spacingAndGlyphs\""
+                )?;
             }
             write_transform(output, *transform, precision)?;
             write_unless_default(
@@ -1154,6 +1168,7 @@ fn write_node<W: Write>(
                 }
                 if let Some(target_advance) = run
                     .target_advance
+                    .filter(|_| whole.is_none())
                     .filter(|value| value.is_finite() && *value > 0.0)
                     .filter(|_| run.glyph_x_offsets.is_empty())
                     // What follows a space has a place of its own.
@@ -1803,6 +1818,69 @@ fn run_starts(x: f64, anchor: &TextAnchor, runs: &[crate::ir::TextRun]) -> Optio
     };
     starts.iter_mut().for_each(|start| *start += left);
     Some(starts)
+}
+
+/// Whether text has only letters that are read from the right, and signs and
+/// digits between them.
+pub(crate) fn is_all_backward(text: &str) -> bool {
+    let backward = |character: char| matches!(character, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}');
+    text.chars().any(backward)
+        && text
+            .chars()
+            .all(|character| backward(character) || !character.is_alphabetic())
+}
+
+/// How wide a line with Arabic letters is, if all its runs have a width to
+/// keep and have to keep it together: words in another direction change the
+/// order of the runs, and letters that join can't be moved apart to make room
+/// for wider spaces.
+fn joined_width(runs: &[crate::ir::TextRun]) -> Option<f64> {
+    let joins = |run: &crate::ir::TextRun| crate::ooxml::arabic::joins(&run.text);
+    let one_by_one = |run: &crate::ir::TextRun| {
+        run.word_spacing == 0.0 && (runs.len() == 1 || is_all_backward(&run.text))
+    };
+    if !runs.iter().any(joins) || runs.iter().all(one_by_one) {
+        return None;
+    }
+    runs.iter()
+        .map(|run| {
+            run.target_advance
+                .filter(|width| width.is_finite() && *width > 0.0)
+                .filter(|_| run.glyph_x_offsets.is_empty())
+        })
+        .sum::<Option<f64>>()
+}
+
+/// Where each run of a line that is read from the right ends at its right, if
+/// all of them have a width to keep and none has words in another direction.
+fn backward_starts(x: f64, anchor: &TextAnchor, runs: &[crate::ir::TextRun]) -> Option<Vec<f64>> {
+    if runs.len() < 2 || !runs.iter().all(|run| is_all_backward(&run.text)) {
+        return None;
+    }
+    let widths = runs
+        .iter()
+        .map(|run| {
+            run.target_advance
+                .filter(|width| width.is_finite() && *width > 0.0)
+                .filter(|_| run.glyph_x_offsets.is_empty())
+        })
+        .collect::<Option<Vec<f64>>>()?;
+    let whole = widths.iter().sum::<f64>();
+    let mut at = match anchor {
+        TextAnchor::Start => x + whole,
+        TextAnchor::Middle => x + whole / 2.0,
+        TextAnchor::End => x,
+    };
+    Some(
+        widths
+            .iter()
+            .map(|width| {
+                let right = at;
+                at -= width;
+                right
+            })
+            .collect(),
+    )
 }
 
 /// Fonts that set every letter as wide as one of Office's, which computers

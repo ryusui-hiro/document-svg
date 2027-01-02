@@ -28,7 +28,7 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ooxml::element::Element;
-use crate::ooxml::font_metrics::{is_held, is_known};
+use crate::ooxml::font_metrics::{is_gone, is_held, is_known, plain_name};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
@@ -320,6 +320,7 @@ fn theme<R: Read + Seek>(
         let fonts = other_font_names(&xml, max_events)?;
         theme.other_names = fonts.other_names;
         theme.device_fonts = fonts.device_fonts;
+        theme.missing_complex = fonts.missing_complex;
     }
     if let Some(script) = settings.east_asian_script {
         theme.use_east_asian_fonts(script);
@@ -334,6 +335,8 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
     let mut buffer = Vec::new();
     let mut table = FontTable::default();
     let mut font = String::new();
+    // The Chinese fonts that are not known, and whether they have serifs.
+    let mut chinese: HashMap<String, bool> = HashMap::new();
     for _ in 0..max_events {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
@@ -362,12 +365,40 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                 b"charset" if attribute(&start, b"val").as_deref() == Some("02") => {
                     table.device_fonts.insert(font.clone());
                 }
+                // Arabic and Hebrew.
+                b"charset"
+                    if matches!(attribute(&start, b"val").as_deref(), Some("B1" | "B2"))
+                        && !is_known(&font) =>
+                {
+                    let other = table.other_names.entry(font.clone());
+                    other.or_insert_with(|| "Arial".to_owned());
+                    table.missing_complex.insert(font.clone());
+                }
+                b"charset" if attribute(&start, b"val").as_deref() == Some("86") => {
+                    if !is_known(&font) || is_gone(&plain_name(&font)) {
+                        chinese.entry(font.clone()).or_default();
+                    }
+                }
+                b"family" if attribute(&start, b"val").as_deref() == Some("roman") => {
+                    if let Some(has_serifs) = chinese.get_mut(&font) {
+                        *has_serifs = true;
+                    }
+                }
                 _ => {}
             },
             Event::Eof => break,
             _ => {}
         }
         buffer.clear();
+    }
+    // What Word shows instead where it knows no more of a font.
+    for (font, has_serifs) in chinese {
+        let other = if has_serifs {
+            "SimSun"
+        } else {
+            "Microsoft YaHei"
+        };
+        table.other_names.entry(font).or_insert(other.to_owned());
     }
     Ok(table)
 }
@@ -380,6 +411,8 @@ struct FontTable {
     /// Those of a printer, those with signs, and those that it tells nothing
     /// of the look of.
     device_fonts: HashSet<String>,
+    /// Those for Arabic and Hebrew that the computer lacks.
+    missing_complex: HashSet<String>,
 }
 
 /// The properties that someone gave the document, by their names in lower

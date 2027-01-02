@@ -42,6 +42,8 @@ pub(crate) struct Theme {
     /// The fonts of a Word document that are no TrueType fonts for
     /// text, as far as it tells.
     pub(crate) device_fonts: HashSet<String>,
+    /// Those for Arabic and Hebrew that the computer lacks.
+    pub(crate) missing_complex: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -80,6 +82,7 @@ impl Default for Theme {
             effect_styles: Vec::new(),
             other_names: HashMap::new(),
             device_fonts: HashSet::new(),
+            missing_complex: HashSet::new(),
         }
     }
 }

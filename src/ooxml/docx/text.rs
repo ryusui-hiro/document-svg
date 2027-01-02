@@ -10,8 +10,10 @@ use super::run::{Measure, Ruby, RubyAlign, Run, is_shared_symbol};
 use super::styles::{HangingStop, Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
+use crate::ooxml::arabic;
 use crate::ooxml::font_metrics::is_cjk;
 use crate::ooxml::line_break::{hangs, word_breaks_between};
+use crate::svg::is_all_backward;
 
 /// How far down an exact line its baseline is, whatever the size of the text.
 const EXACT_LINE_ASCENT: f64 = 0.8;
@@ -158,7 +160,7 @@ impl Glyphs {
             let mut index = result.runs.len();
             result.runs.push(run.with_text(""));
             let mut before = None;
-            for character in run.text.chars() {
+            for (character, shape) in run.text.chars().zip(measure.joined(&run.text)) {
                 if let Some(before) = before.replace(character)
                     && let Some(glyph) = result.list.last_mut()
                 {
@@ -182,7 +184,7 @@ impl Glyphs {
                     result.runs.push(run.with_text(""));
                     continue;
                 }
-                let width = measure.advance(character);
+                let width = measure.advance(shape);
                 let width = on_grid(width, character, &measure, extra);
                 result.list.push(Glyph {
                     character,
@@ -764,7 +766,7 @@ impl Glyphs {
         &'a self,
         line: &'a Line,
     ) -> impl Iterator<Item = (&'a Run, char)> + 'a {
-        let mut last = (usize::MAX, false, false);
+        let mut last = (usize::MAX, false, false, false);
         let runs = &self.runs;
         self.list[line.range.clone()]
             .iter()
@@ -775,6 +777,7 @@ impl Glyphs {
                     glyph.run,
                     runs[glyph.run].fonts.draws_east_asian(glyph.character),
                     is_tab(glyph.character),
+                    arabic::is_letter(glyph.character),
                 );
                 std::mem::replace(&mut last, key) != key
             })
@@ -985,11 +988,10 @@ pub(super) fn character_widths(run: &Run) -> Vec<f64> {
         let gap = if grows { run.gap } else { 0.0 };
         return vec![ruby.width() + spread + gap + run.seam];
     }
-    let mut widths = run
-        .text
-        .chars()
-        .map(|character| {
-            let width = measure.advance(character);
+    let mut widths = (run.text.chars())
+        .zip(measure.joined(&run.text))
+        .map(|(character, shape)| {
+            let width = measure.advance(shape);
             let width = on_grid(width, character, &measure, run.grid_space);
             let width = if run.gap != 0.0 && takes_gap(run, character) {
                 width + run.gap
@@ -1090,7 +1092,8 @@ fn next_tab_stop(
         position: hanging,
         after_steps,
     }) = hanging
-        && hanging > cursor + EPSILON
+        // One twip is enough.
+        && hanging > cursor + 0.01
         && best.as_ref().is_none_or(|(position, kind, _)| {
             // A right stop in the same place leaves no room for the text.
             hanging < *position || (*kind == TabKind::Right && hanging < position + EPSILON)
@@ -1632,7 +1635,15 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
     // Where one run is given its width, those beside it are too, so that each
     // can be written where it starts.
     let kept = (segment.runs.iter()).any(|run| run.measure().gives_width(&run.text))
-        && (!backwards || segment.runs.len() == 1);
+        && (!backwards
+            || segment.runs.len() == 1
+            || (segment.runs.iter()).all(|run| is_all_backward(&run.text)));
+    // Few of the fonts that stand in for others have Arabic letters, and
+    // those of another font would run over the margin.
+    let joined = |run: &Run| arabic::joins(&run.text);
+    let kept = kept
+        || ((segment.runs.iter()).any(joined)
+            && (segment.runs.iter()).all(|run| !joined(run) || run.joins_as_known()));
     let spaced = !backwards
         && segment.runs.iter().any(|run| {
             run.measure().is_spaced()
