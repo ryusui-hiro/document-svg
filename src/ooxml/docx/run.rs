@@ -18,7 +18,7 @@ use crate::ooxml::font_metrics::{
     is_latin_only, is_shared_mark, line_of, plain_name, stack_of, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
-use crate::ooxml::symbol_font::symbol_font_text;
+use crate::ooxml::symbol_font::{drawn_as, symbol_font_text};
 use crate::ooxml::{attribute, color_from_hex, parse_f64};
 
 /// The fonts of a document that names none.
@@ -938,7 +938,15 @@ impl Run {
     }
 
     pub(super) fn into_text_run(self) -> TextRun {
-        self.run
+        let mut run = self.run;
+        if let Some(drawn) =
+            (self.fonts.latin.as_deref()).and_then(|font| drawn_as(font, &run.text))
+        {
+            drawn.font_family.clone_into(&mut run.font_family);
+            run.baseline_shift += run.font_size * drawn.raised;
+            run.font_size *= drawn.scale;
+        }
+        run
     }
 
     pub(super) fn same_look(&self, other: &Self) -> bool {

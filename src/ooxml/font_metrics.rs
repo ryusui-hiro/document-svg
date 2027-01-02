@@ -1089,7 +1089,14 @@ pub(crate) fn with_fallback(name: &str) -> String {
         "yu gothic",
         "biz ud",
     ]) || (lower.starts_with("hg") && has(&["gothic"]));
-    let fallback = if japanese_serif {
+    // Those with narrow kana: without the font, Linux has the IPA fonts for
+    // them, whose brackets have no empty half either.
+    let narrow = lower.contains('ｐ') || lower.starts_with("hgp") || has(&["ms p"]);
+    let fallback = if japanese_serif && narrow {
+        "'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif CJK JP', IPAPMincho, serif"
+    } else if japanese_sans && narrow {
+        "'Hiragino Sans', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', IPAPGothic, sans-serif"
+    } else if japanese_serif {
         "'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif CJK JP', serif"
     } else if japanese_sans {
         "'Hiragino Sans', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', sans-serif"
