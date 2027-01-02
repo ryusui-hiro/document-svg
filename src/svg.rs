@@ -1039,7 +1039,9 @@ fn write_node<W: Write>(
             clip_id: _,
             meta,
         } => {
-            let parts = half_width_parts(runs);
+            let parts = (context.text.in_pieces)
+                .then(|| half_width_parts(runs).or_else(|| parts_at_commas(runs)))
+                .flatten();
             let (runs, places) = parts
                 .as_ref()
                 .map_or((runs, &[][..]), |(runs, places)| (runs, places.as_slice()));
@@ -1429,6 +1431,8 @@ fn is_css_identifier(word: &str) -> bool {
 struct TextDefaults<'a> {
     font_family: Option<&'a str>,
     font_size: Option<String>,
+    /// Text of a PDF page stays in one piece.
+    in_pieces: bool,
 }
 
 impl TextDefaults<'_> {
@@ -1507,6 +1511,7 @@ fn text_defaults(page: &Page, precision: usize) -> TextDefaults<'_> {
     // own default, so then every run keeps its own.
     let family_everywhere = families.iter().all(|(family, _)| !family.is_empty());
     TextDefaults {
+        in_pieces: page.source_format != "pdf",
         font_family: most_common(families).filter(|_| family_everywhere),
         font_size: most_common(sizes),
     }
@@ -1842,6 +1847,17 @@ fn stand_in_style(run: &crate::ir::TextRun, half_width: bool) -> String {
     style
 }
 
+/// Whether a run is filled with a gradient: these are numbered run by run, so
+/// no run may be taken apart.
+fn has_gradient_text(runs: &[crate::ir::TextRun]) -> bool {
+    runs.iter().any(|run| {
+        matches!(
+            run.fill,
+            Paint::LinearGradient(_) | Paint::RadialGradient(_)
+        )
+    })
+}
+
 /// Runs with a place for each character in a font that gives every letter half
 /// an em (ＭＳ ゴシック), taken apart at their words, and where these start.
 /// Where that font is missing, a letter of another one is as much as twice as
@@ -1857,7 +1873,7 @@ fn half_width_parts(
             && run.text.contains(|c: char| c.is_ascii_alphabetic())
             && FontMetrics::of(&run.font_family).is_half_width()
     };
-    if !runs.iter().any(sets_half) {
+    if !runs.iter().any(sets_half) || has_gradient_text(runs) {
         return None;
     }
     let (mut parts, mut places) = (Vec::new(), Vec::new());
@@ -1909,6 +1925,54 @@ fn half_width_parts(
             from = to;
         }
     }
+    Some((parts, places))
+}
+
+/// Runs with a width to fill in a font that sets Japanese close, taken apart
+/// at their commas and full stops. That font leaves room behind these which
+/// the close shapes of another do not have: all the text of the line moved up
+/// and was drawn wider instead. Each part says where it starts, so this is for
+/// text whose runs all have a width.
+#[allow(clippy::type_complexity)]
+fn parts_at_commas(
+    runs: &[crate::ir::TextRun],
+) -> Option<(Vec<crate::ir::TextRun>, Vec<Option<f64>>)> {
+    use crate::ooxml::font_metrics::FontMetrics;
+
+    let is_comma = |character: char| matches!(character, '、' | '。' | '，' | '．');
+    let has_room = |run: &crate::ir::TextRun| {
+        let inner = run.text.trim_end_matches(is_comma);
+        inner.contains(is_comma) && FontMetrics::of(&run.font_family).is_proportional()
+    };
+    if !runs.iter().any(has_room)
+        || has_gradient_text(runs)
+        || (runs.iter()).any(|run| run.target_advance.is_none() || has_glyph_positions(run))
+    {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for run in runs {
+        if !has_room(run) {
+            parts.push(run.clone());
+            continue;
+        }
+        let metrics = (FontMetrics::of(&run.font_family).bold(run.bold)).italic(run.italic);
+        // What makes the run wider than its characters is shared out.
+        let natural = metrics.width(&run.text);
+        let share = run.target_advance.unwrap_or_default() / natural.max(f64::EPSILON);
+        for text in run.text.split_inclusive(is_comma) {
+            let words = text.trim_end_matches(is_comma);
+            for text in [words, &text[words.len()..]] {
+                if !text.is_empty() {
+                    let mut part = run.clone();
+                    part.text = text.to_owned();
+                    part.target_advance = Some(metrics.width(text) * share);
+                    parts.push(part);
+                }
+            }
+        }
+    }
+    let places = vec![None; parts.len()];
     Some((parts, places))
 }
 
@@ -2886,6 +2950,37 @@ mod tests {
         ] {
             assert_eq!(is_one_sign(text), one, "{text}");
         }
+    }
+
+    #[test]
+    fn commas_keep_their_room_in_a_font_that_sets_japanese_close() {
+        let run = |family: &str, text: &str, width: f64| TextRun {
+            text: text.to_owned(),
+            font_family: family.to_owned(),
+            font_size: 10.0,
+            target_advance: Some(width),
+            ..TextRun::default()
+        };
+        let parts = |runs: &[TextRun]| -> Option<Vec<(String, f64)>> {
+            let (parts, _) = parts_at_commas(runs)?;
+            let width = |part: &TextRun| (part.target_advance.unwrap() * 100.0).round() / 100.0;
+            Some((parts.iter().map(|part| (part.text.clone(), width(part)))).collect())
+        };
+        let close = "ＭＳ Ｐゴシック, sans-serif";
+        // Two kanji, a comma of 0.66 em, two kanji and a full stop.
+        let line = run(close, "今日、明日。", 53.2);
+        let wanted = [("今日", 20.0), ("、", 6.6), ("明日", 20.0), ("。", 6.6)];
+        let wanted = wanted.map(|(text, width)| (text.to_owned(), width));
+        assert_eq!(parts(std::slice::from_ref(&line)).unwrap(), wanted);
+        // Nothing follows the only sign, or the font gives it a full em.
+        assert!(parts(&[run(close, "今日。", 26.6)]).is_none());
+        assert!(parts(&[run("ＭＳ ゴシック, sans-serif", "今日、明日", 50.0)]).is_none());
+        // The places of all runs have to be known.
+        let open = TextRun {
+            target_advance: None,
+            ..line.clone()
+        };
+        assert!(parts(&[line, open]).is_none());
     }
 
     #[test]
