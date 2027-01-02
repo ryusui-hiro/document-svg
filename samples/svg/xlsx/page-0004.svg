@@ -245,780 +245,780 @@
   <g id="sheet-region-4" transform="translate(36 50.4)" data-content-kind="worksheet-region" data-source-id="Q3 sales!A102:H133">
     <path id="sheet-grid-4" d="M0 0v476.88M77.28 0v476.88M157.32 0v476.88M240.12 0v476.88M289.8 0v476.88M328.44 0v476.88M383.64 0v476.88M449.88 0v476.88M494.04 0v476.88M0 0h494.04M0 18.96h494.04M0 33.12h494.04M0 47.28h494.04M0 61.44h494.04M0 75.6h494.04M0 89.76h494.04M0 103.92h494.04M0 118.08h494.04M0 132.24h494.04M0 146.4h494.04M0 160.56h494.04M0 174.72h494.04M0 188.88h494.04M0 203.04h494.04M0 217.2h494.04M0 231.36h494.04M0 245.52h494.04M0 259.68h494.04M0 273.84h494.04M0 288h494.04M0 302.16h494.04M0 316.32h494.04M0 330.48h494.04M0 344.64h494.04M0 358.8h494.04M0 372.96h494.04M0 387.12h494.04M0 401.28h494.04M0 415.44h494.04M0 429.6h494.04M0 443.76h494.04M0 457.92h494.04M0 476.88h494.04" fill="none" data-content-kind="hidden-grid" data-source-id="Q3 sales"/>
     <g id="cell-region-4-4-1" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A4">
-      <path id="cell-fill-4-1" d="M0 51.12h77.53v18.96H0Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-1" d="M.5 51.62h77.53v18.96H.5Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-4-2" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B4">
-      <path id="cell-fill-4-2" d="M77.28 51.12h80.29v18.96H77.28Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-2" d="M77.78 51.62h80.29v18.96H77.78Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-4-3" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C4">
-      <path id="cell-fill-4-3" d="M157.32 51.12h83.05v18.96h-83.05Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-3" d="M157.82 51.62h83.05v18.96h-83.05Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-4-4" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D4">
-      <path id="cell-fill-4-4" d="M240.12 51.12h49.93v18.96h-49.93Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-4" d="M240.62 51.62h49.93v18.96h-49.93Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-4-5" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E4">
-      <path id="cell-fill-4-5" d="M289.8 51.12h38.89v18.96H289.8Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-5" d="M290.3 51.62h38.89v18.96H290.3Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-4-6" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F4">
-      <path id="cell-fill-4-6" d="M328.44 51.12h55.45v18.96h-55.45Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-6" d="M328.94 51.62h55.45v18.96h-55.45Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-4-7" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G4">
-      <path id="cell-fill-4-7" d="M383.64 51.12h66.49v18.96h-66.49Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-7" d="M384.14 51.62h66.49v18.96h-66.49Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-4-8" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H4">
-      <path id="cell-fill-4-8" d="M449.88 51.12h44.16v18.96h-44.16Z" fill="#0B2545" data-content-kind="cell"/>
+      <path id="cell-fill-4-8" d="M450.38 51.62h44.16v18.96h-44.16Z" fill="#0B2545" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-102-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A102">
-      <path id="cell-border-102-1-3" d="M0 1457.76h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A102"/>
+      <path id="cell-border-102-1-3" d="M.5 1458.26h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A102"/>
     </g>
     <g id="cell-region-4-102-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B102">
-      <path id="cell-border-102-2-3" d="M77.28 1457.76h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B102"/>
+      <path id="cell-border-102-2-3" d="M77.78 1458.26h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B102"/>
     </g>
     <g id="cell-region-4-102-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C102">
-      <path id="cell-border-102-3-3" d="M157.32 1457.76h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C102"/>
+      <path id="cell-border-102-3-3" d="M157.82 1458.26h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C102"/>
     </g>
     <g id="cell-region-4-102-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D102">
-      <path id="cell-border-102-4-3" d="M240.12 1457.76h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D102"/>
+      <path id="cell-border-102-4-3" d="M240.62 1458.26h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D102"/>
     </g>
     <g id="cell-region-4-102-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E102">
-      <path id="cell-border-102-5-3" d="M289.8 1457.76h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E102"/>
+      <path id="cell-border-102-5-3" d="M290.3 1458.26h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E102"/>
     </g>
     <g id="cell-region-4-102-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F102">
-      <path id="cell-border-102-6-3" d="M328.44 1457.76h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F102"/>
+      <path id="cell-border-102-6-3" d="M328.94 1458.26h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F102"/>
     </g>
     <g id="cell-region-4-102-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G102">
-      <path id="cell-border-102-7-3" d="M383.64 1457.76h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G102"/>
+      <path id="cell-border-102-7-3" d="M384.14 1458.26h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G102"/>
     </g>
     <g id="cell-region-4-102-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H102">
-      <path id="cell-border-102-8-3" d="M449.88 1457.76h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H102"/>
+      <path id="cell-border-102-8-3" d="M450.38 1458.26h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H102"/>
     </g>
     <g id="cell-region-4-103-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A103">
-      <path id="cell-border-103-1-3" d="M0 1471.92h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A103"/>
+      <path id="cell-border-103-1-3" d="M.5 1472.42h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A103"/>
     </g>
     <g id="cell-region-4-103-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B103">
-      <path id="cell-border-103-2-3" d="M77.28 1471.92h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B103"/>
+      <path id="cell-border-103-2-3" d="M77.78 1472.42h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B103"/>
     </g>
     <g id="cell-region-4-103-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C103">
-      <path id="cell-border-103-3-3" d="M157.32 1471.92h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C103"/>
+      <path id="cell-border-103-3-3" d="M157.82 1472.42h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C103"/>
     </g>
     <g id="cell-region-4-103-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D103">
-      <path id="cell-border-103-4-3" d="M240.12 1471.92h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D103"/>
+      <path id="cell-border-103-4-3" d="M240.62 1472.42h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D103"/>
     </g>
     <g id="cell-region-4-103-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E103">
-      <path id="cell-border-103-5-3" d="M289.8 1471.92h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E103"/>
+      <path id="cell-border-103-5-3" d="M290.3 1472.42h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E103"/>
     </g>
     <g id="cell-region-4-103-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F103">
-      <path id="cell-border-103-6-3" d="M328.44 1471.92h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F103"/>
+      <path id="cell-border-103-6-3" d="M328.94 1472.42h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F103"/>
     </g>
     <g id="cell-region-4-103-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G103">
-      <path id="cell-border-103-7-3" d="M383.64 1471.92h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G103"/>
+      <path id="cell-border-103-7-3" d="M384.14 1472.42h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G103"/>
     </g>
     <g id="cell-region-4-103-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H103">
-      <path id="cell-border-103-8-3" d="M449.88 1471.92h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H103"/>
+      <path id="cell-border-103-8-3" d="M450.38 1472.42h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H103"/>
     </g>
     <g id="cell-region-4-104-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A104">
-      <path id="cell-border-104-1-3" d="M0 1486.08h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A104"/>
+      <path id="cell-border-104-1-3" d="M.5 1486.58h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A104"/>
     </g>
     <g id="cell-region-4-104-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B104">
-      <path id="cell-border-104-2-3" d="M77.28 1486.08h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B104"/>
+      <path id="cell-border-104-2-3" d="M77.78 1486.58h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B104"/>
     </g>
     <g id="cell-region-4-104-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C104">
-      <path id="cell-border-104-3-3" d="M157.32 1486.08h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C104"/>
+      <path id="cell-border-104-3-3" d="M157.82 1486.58h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C104"/>
     </g>
     <g id="cell-region-4-104-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D104">
-      <path id="cell-border-104-4-3" d="M240.12 1486.08h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D104"/>
+      <path id="cell-border-104-4-3" d="M240.62 1486.58h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D104"/>
     </g>
     <g id="cell-region-4-104-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E104">
-      <path id="cell-border-104-5-3" d="M289.8 1486.08h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E104"/>
+      <path id="cell-border-104-5-3" d="M290.3 1486.58h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E104"/>
     </g>
     <g id="cell-region-4-104-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F104">
-      <path id="cell-border-104-6-3" d="M328.44 1486.08h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F104"/>
+      <path id="cell-border-104-6-3" d="M328.94 1486.58h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F104"/>
     </g>
     <g id="cell-region-4-104-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G104">
-      <path id="cell-border-104-7-3" d="M383.64 1486.08h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G104"/>
+      <path id="cell-border-104-7-3" d="M384.14 1486.58h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G104"/>
     </g>
     <g id="cell-region-4-104-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H104">
-      <path id="cell-border-104-8-3" d="M449.88 1486.08h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H104"/>
+      <path id="cell-border-104-8-3" d="M450.38 1486.58h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H104"/>
     </g>
     <g id="cell-region-4-105-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A105">
-      <path id="cell-fill-105-1" d="M0 1486.08h77.53v14.16H0Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-1-2" d="M0 1486.08h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A105"/>
-      <path id="cell-border-105-1-3" d="M0 1500.24h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A105"/>
+      <path id="cell-fill-105-1" d="M.5 1486.58h77.53v14.16H.5Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-1-2" d="M.5 1486.58h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A105"/>
+      <path id="cell-border-105-1-3" d="M.5 1500.74h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A105"/>
     </g>
     <g id="cell-region-4-105-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B105">
-      <path id="cell-fill-105-2" d="M77.28 1486.08h80.29v14.16H77.28Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-2-2" d="M77.28 1486.08h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B105"/>
-      <path id="cell-border-105-2-3" d="M77.28 1500.24h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B105"/>
+      <path id="cell-fill-105-2" d="M77.78 1486.58h80.29v14.16H77.78Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-2-2" d="M77.78 1486.58h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B105"/>
+      <path id="cell-border-105-2-3" d="M77.78 1500.74h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B105"/>
     </g>
     <g id="cell-region-4-105-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C105">
-      <path id="cell-fill-105-3" d="M157.32 1486.08h83.05v14.16h-83.05Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-3-2" d="M157.32 1486.08h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C105"/>
-      <path id="cell-border-105-3-3" d="M157.32 1500.24h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C105"/>
+      <path id="cell-fill-105-3" d="M157.82 1486.58h83.05v14.16h-83.05Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-3-2" d="M157.82 1486.58h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C105"/>
+      <path id="cell-border-105-3-3" d="M157.82 1500.74h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C105"/>
     </g>
     <g id="cell-region-4-105-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D105">
-      <path id="cell-fill-105-4" d="M240.12 1486.08h49.93v14.16h-49.93Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-4-2" d="M240.12 1486.08h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D105"/>
-      <path id="cell-border-105-4-3" d="M240.12 1500.24h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D105"/>
+      <path id="cell-fill-105-4" d="M240.62 1486.58h49.93v14.16h-49.93Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-4-2" d="M240.62 1486.58h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D105"/>
+      <path id="cell-border-105-4-3" d="M240.62 1500.74h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D105"/>
     </g>
     <g id="cell-region-4-105-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E105">
-      <path id="cell-fill-105-5" d="M289.8 1486.08h38.89v14.16H289.8Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-5-2" d="M289.8 1486.08h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E105"/>
-      <path id="cell-border-105-5-3" d="M289.8 1500.24h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E105"/>
+      <path id="cell-fill-105-5" d="M290.3 1486.58h38.89v14.16H290.3Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-5-2" d="M290.3 1486.58h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E105"/>
+      <path id="cell-border-105-5-3" d="M290.3 1500.74h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E105"/>
     </g>
     <g id="cell-region-4-105-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F105">
-      <path id="cell-fill-105-6" d="M328.44 1486.08h55.45v14.16h-55.45Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-6-2" d="M328.44 1486.08h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F105"/>
-      <path id="cell-border-105-6-3" d="M328.44 1500.24h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F105"/>
+      <path id="cell-fill-105-6" d="M328.94 1486.58h55.45v14.16h-55.45Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-6-2" d="M328.94 1486.58h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F105"/>
+      <path id="cell-border-105-6-3" d="M328.94 1500.74h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F105"/>
     </g>
     <g id="cell-region-4-105-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G105">
-      <path id="cell-fill-105-7" d="M383.64 1486.08h66.49v14.16h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-7-2" d="M383.64 1486.08h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G105"/>
-      <path id="cell-border-105-7-3" d="M383.64 1500.24h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G105"/>
+      <path id="cell-fill-105-7" d="M384.14 1486.58h66.49v14.16h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-7-2" d="M384.14 1486.58h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G105"/>
+      <path id="cell-border-105-7-3" d="M384.14 1500.74h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G105"/>
     </g>
     <g id="cell-region-4-105-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H105">
-      <path id="cell-fill-105-8" d="M449.88 1486.08h44.16v14.16h-44.16Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-105-8-2" d="M449.88 1486.08h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H105"/>
-      <path id="cell-border-105-8-3" d="M449.88 1500.24h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H105"/>
+      <path id="cell-fill-105-8" d="M450.38 1486.58h44.16v14.16h-44.16Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-105-8-2" d="M450.38 1486.58h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H105"/>
+      <path id="cell-border-105-8-3" d="M450.38 1500.74h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H105"/>
     </g>
     <g id="cell-region-4-107-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A107">
-      <path id="cell-border-107-1-3" d="M0 1528.56h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A107"/>
+      <path id="cell-border-107-1-3" d="M.5 1529.06h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A107"/>
     </g>
     <g id="cell-region-4-107-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B107">
-      <path id="cell-border-107-2-3" d="M77.28 1528.56h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B107"/>
+      <path id="cell-border-107-2-3" d="M77.78 1529.06h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B107"/>
     </g>
     <g id="cell-region-4-107-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C107">
-      <path id="cell-border-107-3-3" d="M157.32 1528.56h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C107"/>
+      <path id="cell-border-107-3-3" d="M157.82 1529.06h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C107"/>
     </g>
     <g id="cell-region-4-107-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D107">
-      <path id="cell-border-107-4-3" d="M240.12 1528.56h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D107"/>
+      <path id="cell-border-107-4-3" d="M240.62 1529.06h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D107"/>
     </g>
     <g id="cell-region-4-107-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E107">
-      <path id="cell-border-107-5-3" d="M289.8 1528.56h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E107"/>
+      <path id="cell-border-107-5-3" d="M290.3 1529.06h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E107"/>
     </g>
     <g id="cell-region-4-107-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F107">
-      <path id="cell-border-107-6-3" d="M328.44 1528.56h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F107"/>
+      <path id="cell-border-107-6-3" d="M328.94 1529.06h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F107"/>
     </g>
     <g id="cell-region-4-107-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G107">
-      <path id="cell-border-107-7-3" d="M383.64 1528.56h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G107"/>
+      <path id="cell-border-107-7-3" d="M384.14 1529.06h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G107"/>
     </g>
     <g id="cell-region-4-107-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H107">
-      <path id="cell-border-107-8-3" d="M449.88 1528.56h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H107"/>
+      <path id="cell-border-107-8-3" d="M450.38 1529.06h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H107"/>
     </g>
     <g id="cell-region-4-108-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A108">
-      <path id="cell-border-108-1-3" d="M0 1542.72h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A108"/>
+      <path id="cell-border-108-1-3" d="M.5 1543.22h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A108"/>
     </g>
     <g id="cell-region-4-108-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B108">
-      <path id="cell-border-108-2-3" d="M77.28 1542.72h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B108"/>
+      <path id="cell-border-108-2-3" d="M77.78 1543.22h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B108"/>
     </g>
     <g id="cell-region-4-108-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C108">
-      <path id="cell-border-108-3-3" d="M157.32 1542.72h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C108"/>
+      <path id="cell-border-108-3-3" d="M157.82 1543.22h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C108"/>
     </g>
     <g id="cell-region-4-108-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D108">
-      <path id="cell-border-108-4-3" d="M240.12 1542.72h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D108"/>
+      <path id="cell-border-108-4-3" d="M240.62 1543.22h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D108"/>
     </g>
     <g id="cell-region-4-108-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E108">
-      <path id="cell-border-108-5-3" d="M289.8 1542.72h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E108"/>
+      <path id="cell-border-108-5-3" d="M290.3 1543.22h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E108"/>
     </g>
     <g id="cell-region-4-108-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F108">
-      <path id="cell-border-108-6-3" d="M328.44 1542.72h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F108"/>
+      <path id="cell-border-108-6-3" d="M328.94 1543.22h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F108"/>
     </g>
     <g id="cell-region-4-108-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G108">
-      <path id="cell-border-108-7-3" d="M383.64 1542.72h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G108"/>
+      <path id="cell-border-108-7-3" d="M384.14 1543.22h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G108"/>
     </g>
     <g id="cell-region-4-108-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H108">
-      <path id="cell-border-108-8-3" d="M449.88 1542.72h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H108"/>
+      <path id="cell-border-108-8-3" d="M450.38 1543.22h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H108"/>
     </g>
     <g id="cell-region-4-109-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A109">
-      <path id="cell-border-109-1-3" d="M0 1556.88h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A109"/>
+      <path id="cell-border-109-1-3" d="M.5 1557.38h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A109"/>
     </g>
     <g id="cell-region-4-109-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B109">
-      <path id="cell-border-109-2-3" d="M77.28 1556.88h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B109"/>
+      <path id="cell-border-109-2-3" d="M77.78 1557.38h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B109"/>
     </g>
     <g id="cell-region-4-109-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C109">
-      <path id="cell-border-109-3-3" d="M157.32 1556.88h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C109"/>
+      <path id="cell-border-109-3-3" d="M157.82 1557.38h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C109"/>
     </g>
     <g id="cell-region-4-109-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D109">
-      <path id="cell-border-109-4-3" d="M240.12 1556.88h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D109"/>
+      <path id="cell-border-109-4-3" d="M240.62 1557.38h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D109"/>
     </g>
     <g id="cell-region-4-109-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E109">
-      <path id="cell-border-109-5-3" d="M289.8 1556.88h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E109"/>
+      <path id="cell-border-109-5-3" d="M290.3 1557.38h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E109"/>
     </g>
     <g id="cell-region-4-109-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F109">
-      <path id="cell-border-109-6-3" d="M328.44 1556.88h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F109"/>
+      <path id="cell-border-109-6-3" d="M328.94 1557.38h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F109"/>
     </g>
     <g id="cell-region-4-109-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G109">
-      <path id="cell-border-109-7-3" d="M383.64 1556.88h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G109"/>
+      <path id="cell-border-109-7-3" d="M384.14 1557.38h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G109"/>
     </g>
     <g id="cell-region-4-109-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H109">
-      <path id="cell-border-109-8-3" d="M449.88 1556.88h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H109"/>
+      <path id="cell-border-109-8-3" d="M450.38 1557.38h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H109"/>
     </g>
     <g id="cell-region-4-110-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A110">
-      <path id="cell-border-110-1-3" d="M0 1571.04h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A110"/>
+      <path id="cell-border-110-1-3" d="M.5 1571.54h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A110"/>
     </g>
     <g id="cell-region-4-110-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B110">
-      <path id="cell-border-110-2-3" d="M77.28 1571.04h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B110"/>
+      <path id="cell-border-110-2-3" d="M77.78 1571.54h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B110"/>
     </g>
     <g id="cell-region-4-110-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C110">
-      <path id="cell-border-110-3-3" d="M157.32 1571.04h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C110"/>
+      <path id="cell-border-110-3-3" d="M157.82 1571.54h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C110"/>
     </g>
     <g id="cell-region-4-110-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D110">
-      <path id="cell-border-110-4-3" d="M240.12 1571.04h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D110"/>
+      <path id="cell-border-110-4-3" d="M240.62 1571.54h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D110"/>
     </g>
     <g id="cell-region-4-110-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E110">
-      <path id="cell-border-110-5-3" d="M289.8 1571.04h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E110"/>
+      <path id="cell-border-110-5-3" d="M290.3 1571.54h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E110"/>
     </g>
     <g id="cell-region-4-110-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F110">
-      <path id="cell-border-110-6-3" d="M328.44 1571.04h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F110"/>
+      <path id="cell-border-110-6-3" d="M328.94 1571.54h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F110"/>
     </g>
     <g id="cell-region-4-110-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G110">
-      <path id="cell-border-110-7-3" d="M383.64 1571.04h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G110"/>
+      <path id="cell-border-110-7-3" d="M384.14 1571.54h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G110"/>
     </g>
     <g id="cell-region-4-110-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H110">
-      <path id="cell-border-110-8-3" d="M449.88 1571.04h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H110"/>
+      <path id="cell-border-110-8-3" d="M450.38 1571.54h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H110"/>
     </g>
     <g id="cell-region-4-111-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A111">
-      <path id="cell-border-111-1-3" d="M0 1585.2h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A111"/>
+      <path id="cell-border-111-1-3" d="M.5 1585.7h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A111"/>
     </g>
     <g id="cell-region-4-111-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B111">
-      <path id="cell-border-111-2-3" d="M77.28 1585.2h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B111"/>
+      <path id="cell-border-111-2-3" d="M77.78 1585.7h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B111"/>
     </g>
     <g id="cell-region-4-111-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C111">
-      <path id="cell-border-111-3-3" d="M157.32 1585.2h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C111"/>
+      <path id="cell-border-111-3-3" d="M157.82 1585.7h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C111"/>
     </g>
     <g id="cell-region-4-111-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D111">
-      <path id="cell-border-111-4-3" d="M240.12 1585.2h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D111"/>
+      <path id="cell-border-111-4-3" d="M240.62 1585.7h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D111"/>
     </g>
     <g id="cell-region-4-111-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E111">
-      <path id="cell-border-111-5-3" d="M289.8 1585.2h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E111"/>
+      <path id="cell-border-111-5-3" d="M290.3 1585.7h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E111"/>
     </g>
     <g id="cell-region-4-111-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F111">
-      <path id="cell-border-111-6-3" d="M328.44 1585.2h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F111"/>
+      <path id="cell-border-111-6-3" d="M328.94 1585.7h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F111"/>
     </g>
     <g id="cell-region-4-111-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G111">
-      <path id="cell-border-111-7-3" d="M383.64 1585.2h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G111"/>
+      <path id="cell-border-111-7-3" d="M384.14 1585.7h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G111"/>
     </g>
     <g id="cell-region-4-111-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H111">
-      <path id="cell-border-111-8-3" d="M449.88 1585.2h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H111"/>
+      <path id="cell-border-111-8-3" d="M450.38 1585.7h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H111"/>
     </g>
     <g id="cell-region-4-112-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A112">
-      <path id="cell-border-112-1-3" d="M0 1599.36h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A112"/>
+      <path id="cell-border-112-1-3" d="M.5 1599.86h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A112"/>
     </g>
     <g id="cell-region-4-112-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B112">
-      <path id="cell-border-112-2-3" d="M77.28 1599.36h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B112"/>
+      <path id="cell-border-112-2-3" d="M77.78 1599.86h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B112"/>
     </g>
     <g id="cell-region-4-112-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C112">
-      <path id="cell-border-112-3-3" d="M157.32 1599.36h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C112"/>
+      <path id="cell-border-112-3-3" d="M157.82 1599.86h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C112"/>
     </g>
     <g id="cell-region-4-112-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D112">
-      <path id="cell-border-112-4-3" d="M240.12 1599.36h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D112"/>
+      <path id="cell-border-112-4-3" d="M240.62 1599.86h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D112"/>
     </g>
     <g id="cell-region-4-112-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E112">
-      <path id="cell-border-112-5-3" d="M289.8 1599.36h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E112"/>
+      <path id="cell-border-112-5-3" d="M290.3 1599.86h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E112"/>
     </g>
     <g id="cell-region-4-112-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F112">
-      <path id="cell-border-112-6-3" d="M328.44 1599.36h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F112"/>
+      <path id="cell-border-112-6-3" d="M328.94 1599.86h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F112"/>
     </g>
     <g id="cell-region-4-112-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G112">
-      <path id="cell-border-112-7-3" d="M383.64 1599.36h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G112"/>
+      <path id="cell-border-112-7-3" d="M384.14 1599.86h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G112"/>
     </g>
     <g id="cell-region-4-112-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H112">
-      <path id="cell-border-112-8-3" d="M449.88 1599.36h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H112"/>
+      <path id="cell-border-112-8-3" d="M450.38 1599.86h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H112"/>
     </g>
     <g id="cell-region-4-113-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A113">
-      <path id="cell-border-113-1-3" d="M0 1613.52h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A113"/>
+      <path id="cell-border-113-1-3" d="M.5 1614.02h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A113"/>
     </g>
     <g id="cell-region-4-113-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B113">
-      <path id="cell-border-113-2-3" d="M77.28 1613.52h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B113"/>
+      <path id="cell-border-113-2-3" d="M77.78 1614.02h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B113"/>
     </g>
     <g id="cell-region-4-113-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C113">
-      <path id="cell-border-113-3-3" d="M157.32 1613.52h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C113"/>
+      <path id="cell-border-113-3-3" d="M157.82 1614.02h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C113"/>
     </g>
     <g id="cell-region-4-113-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D113">
-      <path id="cell-border-113-4-3" d="M240.12 1613.52h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D113"/>
+      <path id="cell-border-113-4-3" d="M240.62 1614.02h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D113"/>
     </g>
     <g id="cell-region-4-113-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E113">
-      <path id="cell-border-113-5-3" d="M289.8 1613.52h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E113"/>
+      <path id="cell-border-113-5-3" d="M290.3 1614.02h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E113"/>
     </g>
     <g id="cell-region-4-113-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F113">
-      <path id="cell-border-113-6-3" d="M328.44 1613.52h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F113"/>
+      <path id="cell-border-113-6-3" d="M328.94 1614.02h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F113"/>
     </g>
     <g id="cell-region-4-113-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G113">
-      <path id="cell-border-113-7-3" d="M383.64 1613.52h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G113"/>
+      <path id="cell-border-113-7-3" d="M384.14 1614.02h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G113"/>
     </g>
     <g id="cell-region-4-113-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H113">
-      <path id="cell-border-113-8-3" d="M449.88 1613.52h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H113"/>
+      <path id="cell-border-113-8-3" d="M450.38 1614.02h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H113"/>
     </g>
     <g id="cell-region-4-114-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A114">
-      <path id="cell-border-114-1-3" d="M0 1627.68h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A114"/>
+      <path id="cell-border-114-1-3" d="M.5 1628.18h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A114"/>
     </g>
     <g id="cell-region-4-114-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B114">
-      <path id="cell-border-114-2-3" d="M77.28 1627.68h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B114"/>
+      <path id="cell-border-114-2-3" d="M77.78 1628.18h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B114"/>
     </g>
     <g id="cell-region-4-114-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C114">
-      <path id="cell-border-114-3-3" d="M157.32 1627.68h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C114"/>
+      <path id="cell-border-114-3-3" d="M157.82 1628.18h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C114"/>
     </g>
     <g id="cell-region-4-114-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D114">
-      <path id="cell-border-114-4-3" d="M240.12 1627.68h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D114"/>
+      <path id="cell-border-114-4-3" d="M240.62 1628.18h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D114"/>
     </g>
     <g id="cell-region-4-114-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E114">
-      <path id="cell-border-114-5-3" d="M289.8 1627.68h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E114"/>
+      <path id="cell-border-114-5-3" d="M290.3 1628.18h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E114"/>
     </g>
     <g id="cell-region-4-114-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F114">
-      <path id="cell-border-114-6-3" d="M328.44 1627.68h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F114"/>
+      <path id="cell-border-114-6-3" d="M328.94 1628.18h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F114"/>
     </g>
     <g id="cell-region-4-114-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G114">
-      <path id="cell-border-114-7-3" d="M383.64 1627.68h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G114"/>
+      <path id="cell-border-114-7-3" d="M384.14 1628.18h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G114"/>
     </g>
     <g id="cell-region-4-114-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H114">
-      <path id="cell-border-114-8-3" d="M449.88 1627.68h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H114"/>
+      <path id="cell-border-114-8-3" d="M450.38 1628.18h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H114"/>
     </g>
     <g id="cell-region-4-115-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A115">
-      <path id="cell-border-115-1-3" d="M0 1641.84h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A115"/>
+      <path id="cell-border-115-1-3" d="M.5 1642.34h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A115"/>
     </g>
     <g id="cell-region-4-115-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B115">
-      <path id="cell-border-115-2-3" d="M77.28 1641.84h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B115"/>
+      <path id="cell-border-115-2-3" d="M77.78 1642.34h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B115"/>
     </g>
     <g id="cell-region-4-115-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C115">
-      <path id="cell-border-115-3-3" d="M157.32 1641.84h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C115"/>
+      <path id="cell-border-115-3-3" d="M157.82 1642.34h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C115"/>
     </g>
     <g id="cell-region-4-115-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D115">
-      <path id="cell-border-115-4-3" d="M240.12 1641.84h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D115"/>
+      <path id="cell-border-115-4-3" d="M240.62 1642.34h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D115"/>
     </g>
     <g id="cell-region-4-115-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E115">
-      <path id="cell-border-115-5-3" d="M289.8 1641.84h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E115"/>
+      <path id="cell-border-115-5-3" d="M290.3 1642.34h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E115"/>
     </g>
     <g id="cell-region-4-115-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F115">
-      <path id="cell-border-115-6-3" d="M328.44 1641.84h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F115"/>
+      <path id="cell-border-115-6-3" d="M328.94 1642.34h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F115"/>
     </g>
     <g id="cell-region-4-115-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G115">
-      <path id="cell-border-115-7-3" d="M383.64 1641.84h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G115"/>
+      <path id="cell-border-115-7-3" d="M384.14 1642.34h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G115"/>
     </g>
     <g id="cell-region-4-115-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H115">
-      <path id="cell-border-115-8-3" d="M449.88 1641.84h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H115"/>
+      <path id="cell-border-115-8-3" d="M450.38 1642.34h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H115"/>
     </g>
     <g id="cell-region-4-116-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A116">
-      <path id="cell-border-116-1-3" d="M0 1656h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A116"/>
+      <path id="cell-border-116-1-3" d="M.5 1656.5h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A116"/>
     </g>
     <g id="cell-region-4-116-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B116">
-      <path id="cell-border-116-2-3" d="M77.28 1656h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B116"/>
+      <path id="cell-border-116-2-3" d="M77.78 1656.5h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B116"/>
     </g>
     <g id="cell-region-4-116-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C116">
-      <path id="cell-border-116-3-3" d="M157.32 1656h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C116"/>
+      <path id="cell-border-116-3-3" d="M157.82 1656.5h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C116"/>
     </g>
     <g id="cell-region-4-116-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D116">
-      <path id="cell-border-116-4-3" d="M240.12 1656h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D116"/>
+      <path id="cell-border-116-4-3" d="M240.62 1656.5h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D116"/>
     </g>
     <g id="cell-region-4-116-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E116">
-      <path id="cell-border-116-5-3" d="M289.8 1656h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E116"/>
+      <path id="cell-border-116-5-3" d="M290.3 1656.5h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E116"/>
     </g>
     <g id="cell-region-4-116-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F116">
-      <path id="cell-border-116-6-3" d="M328.44 1656h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F116"/>
+      <path id="cell-border-116-6-3" d="M328.94 1656.5h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F116"/>
     </g>
     <g id="cell-region-4-116-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G116">
-      <path id="cell-border-116-7-3" d="M383.64 1656h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G116"/>
+      <path id="cell-border-116-7-3" d="M384.14 1656.5h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G116"/>
     </g>
     <g id="cell-region-4-116-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H116">
-      <path id="cell-border-116-8-3" d="M449.88 1656h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H116"/>
+      <path id="cell-border-116-8-3" d="M450.38 1656.5h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H116"/>
     </g>
     <g id="cell-region-4-117-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A117">
-      <path id="cell-border-117-1-3" d="M0 1670.16h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A117"/>
+      <path id="cell-border-117-1-3" d="M.5 1670.66h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A117"/>
     </g>
     <g id="cell-region-4-117-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B117">
-      <path id="cell-border-117-2-3" d="M77.28 1670.16h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B117"/>
+      <path id="cell-border-117-2-3" d="M77.78 1670.66h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B117"/>
     </g>
     <g id="cell-region-4-117-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C117">
-      <path id="cell-border-117-3-3" d="M157.32 1670.16h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C117"/>
+      <path id="cell-border-117-3-3" d="M157.82 1670.66h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C117"/>
     </g>
     <g id="cell-region-4-117-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D117">
-      <path id="cell-border-117-4-3" d="M240.12 1670.16h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D117"/>
+      <path id="cell-border-117-4-3" d="M240.62 1670.66h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D117"/>
     </g>
     <g id="cell-region-4-117-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E117">
-      <path id="cell-border-117-5-3" d="M289.8 1670.16h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E117"/>
+      <path id="cell-border-117-5-3" d="M290.3 1670.66h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E117"/>
     </g>
     <g id="cell-region-4-117-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F117">
-      <path id="cell-border-117-6-3" d="M328.44 1670.16h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F117"/>
+      <path id="cell-border-117-6-3" d="M328.94 1670.66h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F117"/>
     </g>
     <g id="cell-region-4-117-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G117">
-      <path id="cell-border-117-7-3" d="M383.64 1670.16h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G117"/>
+      <path id="cell-border-117-7-3" d="M384.14 1670.66h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G117"/>
     </g>
     <g id="cell-region-4-117-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H117">
-      <path id="cell-border-117-8-3" d="M449.88 1670.16h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H117"/>
+      <path id="cell-border-117-8-3" d="M450.38 1670.66h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H117"/>
     </g>
     <g id="cell-region-4-118-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A118">
-      <path id="cell-border-118-1-3" d="M0 1684.32h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A118"/>
+      <path id="cell-border-118-1-3" d="M.5 1684.82h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A118"/>
     </g>
     <g id="cell-region-4-118-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B118">
-      <path id="cell-border-118-2-3" d="M77.28 1684.32h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B118"/>
+      <path id="cell-border-118-2-3" d="M77.78 1684.82h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B118"/>
     </g>
     <g id="cell-region-4-118-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C118">
-      <path id="cell-border-118-3-3" d="M157.32 1684.32h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C118"/>
+      <path id="cell-border-118-3-3" d="M157.82 1684.82h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C118"/>
     </g>
     <g id="cell-region-4-118-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D118">
-      <path id="cell-border-118-4-3" d="M240.12 1684.32h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D118"/>
+      <path id="cell-border-118-4-3" d="M240.62 1684.82h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D118"/>
     </g>
     <g id="cell-region-4-118-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E118">
-      <path id="cell-border-118-5-3" d="M289.8 1684.32h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E118"/>
+      <path id="cell-border-118-5-3" d="M290.3 1684.82h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E118"/>
     </g>
     <g id="cell-region-4-118-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F118">
-      <path id="cell-border-118-6-3" d="M328.44 1684.32h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F118"/>
+      <path id="cell-border-118-6-3" d="M328.94 1684.82h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F118"/>
     </g>
     <g id="cell-region-4-118-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G118">
-      <path id="cell-border-118-7-3" d="M383.64 1684.32h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G118"/>
+      <path id="cell-border-118-7-3" d="M384.14 1684.82h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G118"/>
     </g>
     <g id="cell-region-4-118-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H118">
-      <path id="cell-border-118-8-3" d="M449.88 1684.32h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H118"/>
+      <path id="cell-border-118-8-3" d="M450.38 1684.82h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H118"/>
     </g>
     <g id="cell-region-4-119-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A119">
-      <path id="cell-border-119-1-3" d="M0 1698.48h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A119"/>
+      <path id="cell-border-119-1-3" d="M.5 1698.98h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A119"/>
     </g>
     <g id="cell-region-4-119-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B119">
-      <path id="cell-border-119-2-3" d="M77.28 1698.48h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B119"/>
+      <path id="cell-border-119-2-3" d="M77.78 1698.98h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B119"/>
     </g>
     <g id="cell-region-4-119-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C119">
-      <path id="cell-border-119-3-3" d="M157.32 1698.48h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C119"/>
+      <path id="cell-border-119-3-3" d="M157.82 1698.98h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C119"/>
     </g>
     <g id="cell-region-4-119-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D119">
-      <path id="cell-border-119-4-3" d="M240.12 1698.48h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D119"/>
+      <path id="cell-border-119-4-3" d="M240.62 1698.98h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D119"/>
     </g>
     <g id="cell-region-4-119-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E119">
-      <path id="cell-border-119-5-3" d="M289.8 1698.48h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E119"/>
+      <path id="cell-border-119-5-3" d="M290.3 1698.98h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E119"/>
     </g>
     <g id="cell-region-4-119-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F119">
-      <path id="cell-border-119-6-3" d="M328.44 1698.48h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F119"/>
+      <path id="cell-border-119-6-3" d="M328.94 1698.98h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F119"/>
     </g>
     <g id="cell-region-4-119-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G119">
-      <path id="cell-border-119-7-3" d="M383.64 1698.48h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G119"/>
+      <path id="cell-border-119-7-3" d="M384.14 1698.98h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G119"/>
     </g>
     <g id="cell-region-4-119-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H119">
-      <path id="cell-border-119-8-3" d="M449.88 1698.48h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H119"/>
+      <path id="cell-border-119-8-3" d="M450.38 1698.98h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H119"/>
     </g>
     <g id="cell-region-4-120-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A120">
-      <path id="cell-border-120-1-3" d="M0 1712.64h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A120"/>
+      <path id="cell-border-120-1-3" d="M.5 1713.14h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A120"/>
     </g>
     <g id="cell-region-4-120-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B120">
-      <path id="cell-border-120-2-3" d="M77.28 1712.64h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B120"/>
+      <path id="cell-border-120-2-3" d="M77.78 1713.14h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B120"/>
     </g>
     <g id="cell-region-4-120-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C120">
-      <path id="cell-border-120-3-3" d="M157.32 1712.64h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C120"/>
+      <path id="cell-border-120-3-3" d="M157.82 1713.14h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C120"/>
     </g>
     <g id="cell-region-4-120-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D120">
-      <path id="cell-border-120-4-3" d="M240.12 1712.64h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D120"/>
+      <path id="cell-border-120-4-3" d="M240.62 1713.14h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D120"/>
     </g>
     <g id="cell-region-4-120-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E120">
-      <path id="cell-border-120-5-3" d="M289.8 1712.64h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E120"/>
+      <path id="cell-border-120-5-3" d="M290.3 1713.14h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E120"/>
     </g>
     <g id="cell-region-4-120-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F120">
-      <path id="cell-border-120-6-3" d="M328.44 1712.64h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F120"/>
+      <path id="cell-border-120-6-3" d="M328.94 1713.14h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F120"/>
     </g>
     <g id="cell-region-4-120-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G120">
-      <path id="cell-border-120-7-3" d="M383.64 1712.64h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G120"/>
+      <path id="cell-border-120-7-3" d="M384.14 1713.14h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G120"/>
     </g>
     <g id="cell-region-4-120-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H120">
-      <path id="cell-border-120-8-3" d="M449.88 1712.64h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H120"/>
+      <path id="cell-border-120-8-3" d="M450.38 1713.14h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H120"/>
     </g>
     <g id="cell-region-4-121-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A121">
-      <path id="cell-border-121-1-3" d="M0 1726.8h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A121"/>
+      <path id="cell-border-121-1-3" d="M.5 1727.3h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A121"/>
     </g>
     <g id="cell-region-4-121-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B121">
-      <path id="cell-border-121-2-3" d="M77.28 1726.8h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B121"/>
+      <path id="cell-border-121-2-3" d="M77.78 1727.3h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B121"/>
     </g>
     <g id="cell-region-4-121-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C121">
-      <path id="cell-border-121-3-3" d="M157.32 1726.8h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C121"/>
+      <path id="cell-border-121-3-3" d="M157.82 1727.3h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C121"/>
     </g>
     <g id="cell-region-4-121-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D121">
-      <path id="cell-border-121-4-3" d="M240.12 1726.8h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D121"/>
+      <path id="cell-border-121-4-3" d="M240.62 1727.3h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D121"/>
     </g>
     <g id="cell-region-4-121-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E121">
-      <path id="cell-border-121-5-3" d="M289.8 1726.8h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E121"/>
+      <path id="cell-border-121-5-3" d="M290.3 1727.3h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E121"/>
     </g>
     <g id="cell-region-4-121-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F121">
-      <path id="cell-border-121-6-3" d="M328.44 1726.8h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F121"/>
+      <path id="cell-border-121-6-3" d="M328.94 1727.3h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F121"/>
     </g>
     <g id="cell-region-4-121-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G121">
-      <path id="cell-border-121-7-3" d="M383.64 1726.8h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G121"/>
+      <path id="cell-border-121-7-3" d="M384.14 1727.3h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G121"/>
     </g>
     <g id="cell-region-4-121-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H121">
-      <path id="cell-border-121-8-3" d="M449.88 1726.8h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H121"/>
+      <path id="cell-border-121-8-3" d="M450.38 1727.3h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H121"/>
     </g>
     <g id="cell-region-4-122-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A122">
-      <path id="cell-border-122-1-3" d="M0 1740.96h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A122"/>
+      <path id="cell-border-122-1-3" d="M.5 1741.46h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A122"/>
     </g>
     <g id="cell-region-4-122-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B122">
-      <path id="cell-border-122-2-3" d="M77.28 1740.96h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B122"/>
+      <path id="cell-border-122-2-3" d="M77.78 1741.46h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B122"/>
     </g>
     <g id="cell-region-4-122-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C122">
-      <path id="cell-border-122-3-3" d="M157.32 1740.96h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C122"/>
+      <path id="cell-border-122-3-3" d="M157.82 1741.46h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C122"/>
     </g>
     <g id="cell-region-4-122-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D122">
-      <path id="cell-border-122-4-3" d="M240.12 1740.96h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D122"/>
+      <path id="cell-border-122-4-3" d="M240.62 1741.46h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D122"/>
     </g>
     <g id="cell-region-4-122-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E122">
-      <path id="cell-border-122-5-3" d="M289.8 1740.96h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E122"/>
+      <path id="cell-border-122-5-3" d="M290.3 1741.46h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E122"/>
     </g>
     <g id="cell-region-4-122-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F122">
-      <path id="cell-border-122-6-3" d="M328.44 1740.96h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F122"/>
+      <path id="cell-border-122-6-3" d="M328.94 1741.46h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F122"/>
     </g>
     <g id="cell-region-4-122-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G122">
-      <path id="cell-border-122-7-3" d="M383.64 1740.96h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G122"/>
+      <path id="cell-border-122-7-3" d="M384.14 1741.46h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G122"/>
     </g>
     <g id="cell-region-4-122-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H122">
-      <path id="cell-border-122-8-3" d="M449.88 1740.96h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H122"/>
+      <path id="cell-border-122-8-3" d="M450.38 1741.46h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H122"/>
     </g>
     <g id="cell-region-4-123-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A123">
-      <path id="cell-border-123-1-3" d="M0 1755.12h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A123"/>
+      <path id="cell-border-123-1-3" d="M.5 1755.62h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A123"/>
     </g>
     <g id="cell-region-4-123-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B123">
-      <path id="cell-border-123-2-3" d="M77.28 1755.12h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B123"/>
+      <path id="cell-border-123-2-3" d="M77.78 1755.62h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B123"/>
     </g>
     <g id="cell-region-4-123-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C123">
-      <path id="cell-border-123-3-3" d="M157.32 1755.12h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C123"/>
+      <path id="cell-border-123-3-3" d="M157.82 1755.62h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C123"/>
     </g>
     <g id="cell-region-4-123-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D123">
-      <path id="cell-border-123-4-3" d="M240.12 1755.12h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D123"/>
+      <path id="cell-border-123-4-3" d="M240.62 1755.62h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D123"/>
     </g>
     <g id="cell-region-4-123-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E123">
-      <path id="cell-border-123-5-3" d="M289.8 1755.12h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E123"/>
+      <path id="cell-border-123-5-3" d="M290.3 1755.62h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E123"/>
     </g>
     <g id="cell-region-4-123-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F123">
-      <path id="cell-border-123-6-3" d="M328.44 1755.12h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F123"/>
+      <path id="cell-border-123-6-3" d="M328.94 1755.62h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F123"/>
     </g>
     <g id="cell-region-4-123-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G123">
-      <path id="cell-border-123-7-3" d="M383.64 1755.12h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G123"/>
+      <path id="cell-border-123-7-3" d="M384.14 1755.62h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G123"/>
     </g>
     <g id="cell-region-4-123-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H123">
-      <path id="cell-border-123-8-3" d="M449.88 1755.12h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H123"/>
+      <path id="cell-border-123-8-3" d="M450.38 1755.62h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H123"/>
     </g>
     <g id="cell-region-4-124-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A124">
-      <path id="cell-border-124-1-3" d="M0 1769.28h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A124"/>
+      <path id="cell-border-124-1-3" d="M.5 1769.78h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A124"/>
     </g>
     <g id="cell-region-4-124-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B124">
-      <path id="cell-border-124-2-3" d="M77.28 1769.28h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B124"/>
+      <path id="cell-border-124-2-3" d="M77.78 1769.78h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B124"/>
     </g>
     <g id="cell-region-4-124-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C124">
-      <path id="cell-border-124-3-3" d="M157.32 1769.28h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C124"/>
+      <path id="cell-border-124-3-3" d="M157.82 1769.78h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C124"/>
     </g>
     <g id="cell-region-4-124-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D124">
-      <path id="cell-border-124-4-3" d="M240.12 1769.28h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D124"/>
+      <path id="cell-border-124-4-3" d="M240.62 1769.78h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D124"/>
     </g>
     <g id="cell-region-4-124-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E124">
-      <path id="cell-border-124-5-3" d="M289.8 1769.28h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E124"/>
+      <path id="cell-border-124-5-3" d="M290.3 1769.78h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E124"/>
     </g>
     <g id="cell-region-4-124-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F124">
-      <path id="cell-border-124-6-3" d="M328.44 1769.28h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F124"/>
+      <path id="cell-border-124-6-3" d="M328.94 1769.78h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F124"/>
     </g>
     <g id="cell-region-4-124-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G124">
-      <path id="cell-border-124-7-3" d="M383.64 1769.28h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G124"/>
+      <path id="cell-border-124-7-3" d="M384.14 1769.78h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G124"/>
     </g>
     <g id="cell-region-4-124-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H124">
-      <path id="cell-border-124-8-3" d="M449.88 1769.28h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H124"/>
+      <path id="cell-border-124-8-3" d="M450.38 1769.78h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H124"/>
     </g>
     <g id="cell-region-4-125-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A125">
-      <path id="cell-border-125-1-3" d="M0 1783.44h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A125"/>
+      <path id="cell-border-125-1-3" d="M.5 1783.94h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A125"/>
     </g>
     <g id="cell-region-4-125-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B125">
-      <path id="cell-border-125-2-3" d="M77.28 1783.44h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B125"/>
+      <path id="cell-border-125-2-3" d="M77.78 1783.94h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B125"/>
     </g>
     <g id="cell-region-4-125-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C125">
-      <path id="cell-border-125-3-3" d="M157.32 1783.44h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C125"/>
+      <path id="cell-border-125-3-3" d="M157.82 1783.94h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C125"/>
     </g>
     <g id="cell-region-4-125-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D125">
-      <path id="cell-border-125-4-3" d="M240.12 1783.44h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D125"/>
+      <path id="cell-border-125-4-3" d="M240.62 1783.94h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D125"/>
     </g>
     <g id="cell-region-4-125-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E125">
-      <path id="cell-border-125-5-3" d="M289.8 1783.44h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E125"/>
+      <path id="cell-border-125-5-3" d="M290.3 1783.94h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E125"/>
     </g>
     <g id="cell-region-4-125-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F125">
-      <path id="cell-border-125-6-3" d="M328.44 1783.44h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F125"/>
+      <path id="cell-border-125-6-3" d="M328.94 1783.94h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F125"/>
     </g>
     <g id="cell-region-4-125-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G125">
-      <path id="cell-border-125-7-3" d="M383.64 1783.44h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G125"/>
+      <path id="cell-border-125-7-3" d="M384.14 1783.94h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G125"/>
     </g>
     <g id="cell-region-4-125-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H125">
-      <path id="cell-border-125-8-3" d="M449.88 1783.44h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H125"/>
+      <path id="cell-border-125-8-3" d="M450.38 1783.94h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H125"/>
     </g>
     <g id="cell-region-4-126-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A126">
-      <path id="cell-border-126-1-3" d="M0 1797.6h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A126"/>
+      <path id="cell-border-126-1-3" d="M.5 1798.1h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A126"/>
     </g>
     <g id="cell-region-4-126-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B126">
-      <path id="cell-border-126-2-3" d="M77.28 1797.6h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B126"/>
+      <path id="cell-border-126-2-3" d="M77.78 1798.1h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B126"/>
     </g>
     <g id="cell-region-4-126-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C126">
-      <path id="cell-border-126-3-3" d="M157.32 1797.6h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C126"/>
+      <path id="cell-border-126-3-3" d="M157.82 1798.1h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C126"/>
     </g>
     <g id="cell-region-4-126-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D126">
-      <path id="cell-border-126-4-3" d="M240.12 1797.6h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D126"/>
+      <path id="cell-border-126-4-3" d="M240.62 1798.1h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D126"/>
     </g>
     <g id="cell-region-4-126-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E126">
-      <path id="cell-border-126-5-3" d="M289.8 1797.6h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E126"/>
+      <path id="cell-border-126-5-3" d="M290.3 1798.1h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E126"/>
     </g>
     <g id="cell-region-4-126-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F126">
-      <path id="cell-border-126-6-3" d="M328.44 1797.6h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F126"/>
+      <path id="cell-border-126-6-3" d="M328.94 1798.1h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F126"/>
     </g>
     <g id="cell-region-4-126-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G126">
-      <path id="cell-border-126-7-3" d="M383.64 1797.6h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G126"/>
+      <path id="cell-border-126-7-3" d="M384.14 1798.1h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G126"/>
     </g>
     <g id="cell-region-4-126-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H126">
-      <path id="cell-border-126-8-3" d="M449.88 1797.6h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H126"/>
+      <path id="cell-border-126-8-3" d="M450.38 1798.1h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H126"/>
     </g>
     <g id="cell-region-4-127-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A127">
-      <path id="cell-border-127-1-3" d="M0 1811.76h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A127"/>
+      <path id="cell-border-127-1-3" d="M.5 1812.26h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A127"/>
     </g>
     <g id="cell-region-4-127-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B127">
-      <path id="cell-border-127-2-3" d="M77.28 1811.76h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B127"/>
+      <path id="cell-border-127-2-3" d="M77.78 1812.26h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B127"/>
     </g>
     <g id="cell-region-4-127-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C127">
-      <path id="cell-border-127-3-3" d="M157.32 1811.76h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C127"/>
+      <path id="cell-border-127-3-3" d="M157.82 1812.26h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C127"/>
     </g>
     <g id="cell-region-4-127-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D127">
-      <path id="cell-border-127-4-3" d="M240.12 1811.76h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D127"/>
+      <path id="cell-border-127-4-3" d="M240.62 1812.26h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D127"/>
     </g>
     <g id="cell-region-4-127-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E127">
-      <path id="cell-border-127-5-3" d="M289.8 1811.76h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E127"/>
+      <path id="cell-border-127-5-3" d="M290.3 1812.26h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E127"/>
     </g>
     <g id="cell-region-4-127-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F127">
-      <path id="cell-border-127-6-3" d="M328.44 1811.76h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F127"/>
+      <path id="cell-border-127-6-3" d="M328.94 1812.26h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F127"/>
     </g>
     <g id="cell-region-4-127-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G127">
-      <path id="cell-border-127-7-3" d="M383.64 1811.76h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G127"/>
+      <path id="cell-border-127-7-3" d="M384.14 1812.26h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G127"/>
     </g>
     <g id="cell-region-4-127-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H127">
-      <path id="cell-border-127-8-3" d="M449.88 1811.76h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H127"/>
+      <path id="cell-border-127-8-3" d="M450.38 1812.26h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H127"/>
     </g>
     <g id="cell-region-4-128-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A128">
-      <path id="cell-border-128-1-3" d="M0 1825.92h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A128"/>
+      <path id="cell-border-128-1-3" d="M.5 1826.42h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A128"/>
     </g>
     <g id="cell-region-4-128-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B128">
-      <path id="cell-border-128-2-3" d="M77.28 1825.92h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B128"/>
+      <path id="cell-border-128-2-3" d="M77.78 1826.42h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B128"/>
     </g>
     <g id="cell-region-4-128-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C128">
-      <path id="cell-border-128-3-3" d="M157.32 1825.92h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C128"/>
+      <path id="cell-border-128-3-3" d="M157.82 1826.42h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C128"/>
     </g>
     <g id="cell-region-4-128-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D128">
-      <path id="cell-border-128-4-3" d="M240.12 1825.92h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D128"/>
+      <path id="cell-border-128-4-3" d="M240.62 1826.42h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D128"/>
     </g>
     <g id="cell-region-4-128-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E128">
-      <path id="cell-border-128-5-3" d="M289.8 1825.92h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E128"/>
+      <path id="cell-border-128-5-3" d="M290.3 1826.42h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E128"/>
     </g>
     <g id="cell-region-4-128-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F128">
-      <path id="cell-border-128-6-3" d="M328.44 1825.92h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F128"/>
+      <path id="cell-border-128-6-3" d="M328.94 1826.42h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F128"/>
     </g>
     <g id="cell-region-4-128-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G128">
-      <path id="cell-border-128-7-3" d="M383.64 1825.92h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G128"/>
+      <path id="cell-border-128-7-3" d="M384.14 1826.42h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G128"/>
     </g>
     <g id="cell-region-4-128-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H128">
-      <path id="cell-border-128-8-3" d="M449.88 1825.92h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H128"/>
+      <path id="cell-border-128-8-3" d="M450.38 1826.42h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H128"/>
     </g>
     <g id="cell-region-4-129-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A129">
-      <path id="cell-border-129-1-3" d="M0 1840.08h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A129"/>
+      <path id="cell-border-129-1-3" d="M.5 1840.58h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A129"/>
     </g>
     <g id="cell-region-4-129-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B129">
-      <path id="cell-border-129-2-3" d="M77.28 1840.08h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B129"/>
+      <path id="cell-border-129-2-3" d="M77.78 1840.58h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B129"/>
     </g>
     <g id="cell-region-4-129-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C129">
-      <path id="cell-border-129-3-3" d="M157.32 1840.08h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C129"/>
+      <path id="cell-border-129-3-3" d="M157.82 1840.58h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C129"/>
     </g>
     <g id="cell-region-4-129-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D129">
-      <path id="cell-border-129-4-3" d="M240.12 1840.08h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D129"/>
+      <path id="cell-border-129-4-3" d="M240.62 1840.58h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D129"/>
     </g>
     <g id="cell-region-4-129-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E129">
-      <path id="cell-border-129-5-3" d="M289.8 1840.08h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E129"/>
+      <path id="cell-border-129-5-3" d="M290.3 1840.58h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E129"/>
     </g>
     <g id="cell-region-4-129-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F129">
-      <path id="cell-border-129-6-3" d="M328.44 1840.08h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F129"/>
+      <path id="cell-border-129-6-3" d="M328.94 1840.58h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F129"/>
     </g>
     <g id="cell-region-4-129-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G129">
-      <path id="cell-border-129-7-3" d="M383.64 1840.08h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G129"/>
+      <path id="cell-border-129-7-3" d="M384.14 1840.58h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G129"/>
     </g>
     <g id="cell-region-4-129-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H129">
-      <path id="cell-border-129-8-3" d="M449.88 1840.08h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H129"/>
+      <path id="cell-border-129-8-3" d="M450.38 1840.58h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H129"/>
     </g>
     <g id="cell-region-4-130-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A130">
-      <path id="cell-border-130-1-3" d="M0 1854.24h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A130"/>
+      <path id="cell-border-130-1-3" d="M.5 1854.74h77.28" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A130"/>
     </g>
     <g id="cell-region-4-130-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B130">
-      <path id="cell-border-130-2-3" d="M77.28 1854.24h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B130"/>
+      <path id="cell-border-130-2-3" d="M77.78 1854.74h80.04" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B130"/>
     </g>
     <g id="cell-region-4-130-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C130">
-      <path id="cell-border-130-3-3" d="M157.32 1854.24h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C130"/>
+      <path id="cell-border-130-3-3" d="M157.82 1854.74h82.8" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C130"/>
     </g>
     <g id="cell-region-4-130-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D130">
-      <path id="cell-border-130-4-3" d="M240.12 1854.24h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D130"/>
+      <path id="cell-border-130-4-3" d="M240.62 1854.74h49.68" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D130"/>
     </g>
     <g id="cell-region-4-130-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E130">
-      <path id="cell-border-130-5-3" d="M289.8 1854.24h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E130"/>
+      <path id="cell-border-130-5-3" d="M290.3 1854.74h38.64" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E130"/>
     </g>
     <g id="cell-region-4-130-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F130">
-      <path id="cell-border-130-6-3" d="M328.44 1854.24h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F130"/>
+      <path id="cell-border-130-6-3" d="M328.94 1854.74h55.2" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F130"/>
     </g>
     <g id="cell-region-4-130-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G130">
-      <path id="cell-border-130-7-3" d="M383.64 1854.24h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G130"/>
+      <path id="cell-border-130-7-3" d="M384.14 1854.74h66.24" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G130"/>
     </g>
     <g id="cell-region-4-130-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H130">
-      <path id="cell-border-130-8-3" d="M449.88 1854.24h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H130"/>
+      <path id="cell-border-130-8-3" d="M450.38 1854.74h44.16" fill="none" stroke="#D5DDE5" stroke-width="0.25" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H130"/>
     </g>
     <g id="cell-region-4-131-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A131">
-      <path id="cell-fill-131-1" d="M0 1854.24h77.53v14.16H0Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-1-2" d="M0 1854.24h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A131"/>
-      <path id="cell-border-131-1-3" d="M0 1868.4h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A131"/>
+      <path id="cell-fill-131-1" d="M.5 1854.74h77.53v14.16H.5Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-1-2" d="M.5 1854.74h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A131"/>
+      <path id="cell-border-131-1-3" d="M.5 1868.9h77.28" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="A131"/>
     </g>
     <g id="cell-region-4-131-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B131">
-      <path id="cell-fill-131-2" d="M77.28 1854.24h80.29v14.16H77.28Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-2-2" d="M77.28 1854.24h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B131"/>
-      <path id="cell-border-131-2-3" d="M77.28 1868.4h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B131"/>
+      <path id="cell-fill-131-2" d="M77.78 1854.74h80.29v14.16H77.78Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-2-2" d="M77.78 1854.74h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B131"/>
+      <path id="cell-border-131-2-3" d="M77.78 1868.9h80.04" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="B131"/>
     </g>
     <g id="cell-region-4-131-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C131">
-      <path id="cell-fill-131-3" d="M157.32 1854.24h83.05v14.16h-83.05Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-3-2" d="M157.32 1854.24h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C131"/>
-      <path id="cell-border-131-3-3" d="M157.32 1868.4h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C131"/>
+      <path id="cell-fill-131-3" d="M157.82 1854.74h83.05v14.16h-83.05Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-3-2" d="M157.82 1854.74h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C131"/>
+      <path id="cell-border-131-3-3" d="M157.82 1868.9h82.8" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="C131"/>
     </g>
     <g id="cell-region-4-131-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D131">
-      <path id="cell-fill-131-4" d="M240.12 1854.24h49.93v14.16h-49.93Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-4-2" d="M240.12 1854.24h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D131"/>
-      <path id="cell-border-131-4-3" d="M240.12 1868.4h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D131"/>
+      <path id="cell-fill-131-4" d="M240.62 1854.74h49.93v14.16h-49.93Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-4-2" d="M240.62 1854.74h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D131"/>
+      <path id="cell-border-131-4-3" d="M240.62 1868.9h49.68" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="D131"/>
     </g>
     <g id="cell-region-4-131-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E131">
-      <path id="cell-fill-131-5" d="M289.8 1854.24h38.89v14.16H289.8Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-5-2" d="M289.8 1854.24h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E131"/>
-      <path id="cell-border-131-5-3" d="M289.8 1868.4h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E131"/>
+      <path id="cell-fill-131-5" d="M290.3 1854.74h38.89v14.16H290.3Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-5-2" d="M290.3 1854.74h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E131"/>
+      <path id="cell-border-131-5-3" d="M290.3 1868.9h38.64" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="E131"/>
     </g>
     <g id="cell-region-4-131-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F131">
-      <path id="cell-fill-131-6" d="M328.44 1854.24h55.45v14.16h-55.45Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-6-2" d="M328.44 1854.24h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F131"/>
-      <path id="cell-border-131-6-3" d="M328.44 1868.4h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F131"/>
+      <path id="cell-fill-131-6" d="M328.94 1854.74h55.45v14.16h-55.45Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-6-2" d="M328.94 1854.74h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F131"/>
+      <path id="cell-border-131-6-3" d="M328.94 1868.9h55.2" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="F131"/>
     </g>
     <g id="cell-region-4-131-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G131">
-      <path id="cell-fill-131-7" d="M383.64 1854.24h66.49v14.16h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-7-2" d="M383.64 1854.24h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G131"/>
-      <path id="cell-border-131-7-3" d="M383.64 1868.4h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G131"/>
+      <path id="cell-fill-131-7" d="M384.14 1854.74h66.49v14.16h-66.49Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-7-2" d="M384.14 1854.74h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G131"/>
+      <path id="cell-border-131-7-3" d="M384.14 1868.9h66.24" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="G131"/>
     </g>
     <g id="cell-region-4-131-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H131">
-      <path id="cell-fill-131-8" d="M449.88 1854.24h44.16v14.16h-44.16Z" fill="#F2F5F8" data-content-kind="cell"/>
-      <path id="cell-border-131-8-2" d="M449.88 1854.24h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H131"/>
-      <path id="cell-border-131-8-3" d="M449.88 1868.4h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.75" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H131"/>
+      <path id="cell-fill-131-8" d="M450.38 1854.74h44.16v14.16h-44.16Z" fill="#F2F5F8" data-content-kind="cell"/>
+      <path id="cell-border-131-8-2" d="M450.38 1854.74h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H131"/>
+      <path id="cell-border-131-8-3" d="M450.38 1868.9h44.16" fill="none" stroke="#9DB4CC" stroke-width="0.96" stroke-miterlimit="10" data-content-kind="cell-border" data-source-id="H131"/>
     </g>
     <g id="cell-region-4-133-1" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A133">
-      <path id="cell-fill-133-1" d="M0 1882.56h77.53v18.96H0Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-1" d="M.5 1883.06h77.53v18.96H.5Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-2" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!B133">
-      <path id="cell-fill-133-2" d="M77.28 1882.56h80.29v18.96H77.28Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-2" d="M77.78 1883.06h80.29v18.96H77.78Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-3" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!C133">
-      <path id="cell-fill-133-3" d="M157.32 1882.56h83.05v18.96h-83.05Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-3" d="M157.82 1883.06h83.05v18.96h-83.05Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-4" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!D133">
-      <path id="cell-fill-133-4" d="M240.12 1882.56h49.93v18.96h-49.93Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-4" d="M240.62 1883.06h49.93v18.96h-49.93Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-5" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!E133">
-      <path id="cell-fill-133-5" d="M289.8 1882.56h38.89v18.96H289.8Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-5" d="M290.3 1883.06h38.89v18.96H290.3Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-6" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!F133">
-      <path id="cell-fill-133-6" d="M328.44 1882.56h55.45v18.96h-55.45Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-6" d="M328.94 1883.06h55.45v18.96h-55.45Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-7" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!G133">
-      <path id="cell-fill-133-7" d="M383.64 1882.56h66.49v18.96h-66.49Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-7" d="M384.14 1883.06h66.49v18.96h-66.49Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-region-4-133-8" transform="translate(0 -1424.64)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!H133">
-      <path id="cell-fill-133-8" d="M449.88 1882.56h44.16v18.96h-44.16Z" fill="#13807A" data-content-kind="cell"/>
+      <path id="cell-fill-133-8" d="M450.38 1883.06h44.16v18.96h-44.16Z" fill="#13807A" data-content-kind="cell"/>
     </g>
     <g id="cell-text-region-4-4-1" transform="translate(0 -51.12)" data-content-kind="worksheet-cell-region" data-source-id="Q3 sales!A4">
       <text id="cell-text-4-1" x="2.35" y="67.76086" clip-path="url(#cell-clip-4-1)" data-content-kind="cell-text" data-source-id="Q3 sales!A4" data-semantic-role="cell"><tspan font-weight="700" fill="#FFFFFF">Region</tspan></text>
