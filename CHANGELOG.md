@@ -40,7 +40,7 @@
   - Cells of a table that asks for no room between them (`<w:tblCellSpacing w:w="0"/>`) have lines of their own, above and below each other.
   - Up to Word 2010, a table reaches out of the text by the margins of the cells of its first row, where they have margins of their own.
   - Text behind a page break that starts its paragraph stands where the first line does.
-  - In equations, a superscript in a root or under a fraction line is raised less, a minus after a sign and a space belongs to what follows it, and `∑` within text and the braces around two or three lines have the width that Word gives them. A fraction keeps more room over a root, and rows of equations in which nothing hangs down stand closer.
+  - In equations, a superscript in a root or under a fraction line is raised less, a minus after a sign and a space belongs to what follows it, and `∑` within text and the braces around two or three lines have the width that Word gives them. A fraction keeps more room over a root, and rows of equations in which nothing hangs down stand closer. Brackets around a fraction with a `y` or a `p` below its line are no taller than others.
   - Spaces between text at a tab in the middle and the next tab do not move that text, and the text behind them stands clear of them.
   - A sign of a symbol font that the computer lacks (`<w:sym>` in Monotype Sorts) makes its line as tall as in Word, and one within other text does not.
 - Numbers in Word documents that were others than in Word:

@@ -1221,10 +1221,12 @@ fn delimited(
         .iter()
         .map(|item| (item.ascent - axis).max(item.descent + axis))
         .fold(0.0, f64::max);
-    let height = if grows && 2.0 * half > 1.25 * size {
-        (2.0 * half * 0.95).max(1.64 * size)
-    } else {
-        0.0
+    let height = match 2.0 * half / size {
+        _ if !grows => 0.0,
+        ..=1.25 => 0.0,
+        // The smaller of the font's brackets does up to there.
+        ..=1.92 => 1.64 * size,
+        asked => 0.95 * asked * size,
     };
     let mut result = Equation::default();
     let sign = |character: Option<char>, result: &mut Equation| {
@@ -1283,7 +1285,7 @@ fn matrix(
     for row in &rows {
         let (ascent, descent) = reach(row);
         if let Some(above) = above {
-            y += (line * size).max(above + ascent + 0.33 * size);
+            y += (line * size).max(above + ascent + 0.34 * size);
         }
         above = Some(descent);
         lines.push((y, ascent, descent));

@@ -357,7 +357,7 @@ fn equations_in_rows_stand_closer_where_nothing_hangs_down() {
         letter(&svg, 'c').y - letter(&svg, '=').y
     };
     assert!(close(step("x=3"), 1.18 * 12.0), "{}", step("x=3"));
-    assert!(step("y=3") > 1.19 * 12.0, "{}", step("y=3"));
+    assert!(step("y=3") > 1.2 * 12.0, "{}", step("y=3"));
 }
 
 #[test]
@@ -427,4 +427,19 @@ fn an_equation_too_deep_to_draw_is_named_in_a_warning() {
             .any(|warning| warning.contains("equation nests too deep")),
         "{warnings:?}"
     );
+}
+
+#[test]
+fn brackets_do_not_grow_for_what_hangs_down_a_little() {
+    let stretch = |below: &str| {
+        let svg = inline(&format!(
+            "<m:d><m:e><m:f><m:num>{}</m:num><m:den>{}</m:den></m:f></m:e></m:d>",
+            run("x"),
+            run(below)
+        ));
+        let (_, rest) = svg.split_once("matrix(1 0 0 ").expect("a tall bracket");
+        rest.split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    assert!(stretch("a") > 1.0);
+    assert!(close(stretch("a"), stretch("y")), "{}", stretch("y"));
 }
