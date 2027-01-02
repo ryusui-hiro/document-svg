@@ -1983,6 +1983,75 @@ fn a_justified_line_takes_room_from_dots_and_from_beside_letters() {
 }
 
 #[test]
+fn marks_share_an_em_where_the_text_is_kerned() {
+    // Where the next run starts, which the page says only where the marks
+    // before it stand closer.
+    let end = |more: &str, kern: &str, text: &str| {
+        let fonts = r#"<w:rFonts w:ascii="ＭＳ 明朝" w:eastAsia="ＭＳ 明朝" w:hAnsi="ＭＳ 明朝"/>"#;
+        let body = format!(
+            r#"<w:p><w:r><w:rPr>{fonts}{kern}</w:rPr><w:t>{text}</w:t></w:r><w:r><w:rPr><w:color w:val="FF0000"/></w:rPr><w:t>終</w:t></w:r></w:p>"#
+        );
+        let settings = settings(15, more);
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        let svg = pages_with(&body, "", &extra).remove(0);
+        let run = svg
+            .split("<tspan")
+            .find(|run| run.contains(">終<"))
+            .unwrap();
+        let place = run.split(" x=\"").nth(1)?;
+        place.split('"').next()?.parse::<f64>().ok()
+    };
+    let (kerned, not) = (r#"<w:kern w:val="2"/>"#, r#"<w:kern w:val="0"/>"#);
+    let never = format!("<w:noPunctuationKerning/>{COMPRESSED}");
+    for (text, shared) in [
+        ("甲」「乙", 1.0),
+        ("甲。」乙", 1.0),
+        ("甲」・「乙", 2.0),
+        ("甲（「乙", 1.0),
+    ] {
+        let place = 50.0 + text.chars().count() as f64 * 10.0 - shared * 5.0;
+        for more in [COMPRESSED, ""] {
+            assert!(close(end(more, kerned, text).unwrap(), place), "{text}");
+        }
+        assert_eq!(end(COMPRESSED, not, text), None, "{text}");
+        assert_eq!(end(&never, kerned, text), None, "{text}");
+    }
+    for text in ["甲「」乙", "甲・・乙", "甲！」乙"] {
+        assert_eq!(end(COMPRESSED, kerned, text), None, "{text}");
+    }
+    // Each language has its own pairs.
+    for (language, shared) in [
+        ("ja-JP", [true, true, true]),
+        ("zh-CN", [true, true, true]),
+        ("zh-TW", [false, true, true]),
+        ("en-US", [false, false, true]),
+        ("ko-KR", [false, false, false]),
+    ] {
+        let kerned = format!(r#"{kerned}<w:lang w:eastAsia="{language}"/>"#);
+        let found =
+            ["甲。」乙", "甲」、乙", "甲」「乙"].map(|text| end("", &kerned, text).is_some());
+        assert_eq!(found, shared, "{language}");
+    }
+}
+
+#[test]
+fn a_style_says_whether_punctuation_may_stand_past_the_end_of_a_line() {
+    let more = "ん".repeat(10);
+    let second = |overflows: &str, mark: char| {
+        let properties = format!("{overflows}{JUSTIFIED}");
+        let text = format!("{}{mark}{more}", "あ".repeat(30));
+        let not = r#"<w:characterSpacingControl w:val="doNotCompress"/>"#;
+        mincho_lines(15, not, "", &properties, &text).remove(1)
+    };
+    let off = r#"<w:overflowPunct w:val="0"/>"#;
+    assert_eq!(second("", '。'), more);
+    assert_eq!(second(off, '。'), format!("あ。{more}"));
+    // Those of Latin text only where the file asks for it.
+    assert_eq!(second("", ','), format!("あ,{more}"));
+    assert_eq!(second("<w:overflowPunct/>", ','), more);
+}
+
+#[test]
 fn characters_set_closer_by_the_file_leave_a_line_more_to_give() {
     // Characters of 9 points, 299.5 points of room: the 34th is 6.5 over,
     // and the line before it 2.5 short.
@@ -2161,6 +2230,10 @@ fn the_space_around_a_paragraph_stays_where_a_row_splits() {
         position(&pages[1], "two").1
     };
     assert!(close(top(20) - top(16), 4.0), "{} {}", top(20), top(16));
+    // The space after the last paragraph needs room too.
+    let pages = page("", &after(10));
+    assert!(!pages[0].contains(">two<") && pages[1].contains(">two<"));
+    assert!(page("", &after(2))[0].contains(">two<"));
 }
 
 #[test]
@@ -3489,4 +3562,257 @@ fn a_bullet_beyond_ascii_is_set_in_the_font_for_such_characters() {
     );
     let svg = arial_pages(&item, &[("word/numbering.xml", numbering.as_bytes())]).remove(0);
     assert!(svg.contains('•') && !svg.contains("Verdana"), "{svg}");
+}
+
+/// The runs of the line that starts with `text`: their `<tspan>`s.
+fn spans<'a>(svg: &'a str, text: &str) -> Vec<&'a str> {
+    let at = svg.find(text).unwrap_or_else(|| panic!("no {text}: {svg}"));
+    let start = svg[..at].rfind("<text ").unwrap();
+    let end = start + svg[start..].find("</text>").unwrap();
+    svg[start..end].split("<tspan").skip(1).collect()
+}
+
+fn run(properties: &str, text: &str) -> String {
+    format!(r#"<w:r><w:rPr>{properties}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
+}
+
+fn font(name: &str) -> String {
+    format!(r#"<w:rFonts w:ascii="{name}" w:hAnsi="{name}"/>"#)
+}
+
+#[test]
+fn text_in_a_font_that_others_are_wider_than_keeps_its_width() {
+    let calibri = font("Calibri");
+    let body = format!(
+        "<w:p>{}{}{}</w:p>",
+        run(&calibri, "One "),
+        run(&format!("{calibri}<w:b/>"), "two"),
+        run(&font("Arial"), " three")
+    );
+    let svg = &pages(&body)[0];
+    let spans = spans(svg, "One");
+    assert_eq!(spans.len(), 3, "{svg}");
+    let number = |span: &str, name| attribute(span, name).unwrap().parse::<f64>().unwrap();
+    // Each starts where the widths of those before it say.
+    let first = number(spans[0], "textLength");
+    let second = number(spans[1], "textLength");
+    assert!((number(spans[1], "x") - 50.0 - first).abs() < 0.01, "{svg}");
+    let third = number(spans[2], "x");
+    assert!((third - 50.0 - first - second).abs() < 0.01, "{svg}");
+    assert!(svg.contains("Calibri, Carlito, "), "{svg}");
+
+    let svg = &pages(&format!("<w:p>{}</w:p>", run(&font("Arial"), "Alone")))[0];
+    assert!(!svg.contains("textLength"), "{svg}");
+}
+
+#[test]
+fn the_spaces_of_a_justified_line_stay_wide_in_another_font() {
+    let text =
+        "several words that fill more than one line of the page when they are set ".repeat(2);
+    let line = |name: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:jc w:val="both"/></w:pPr>{}</w:p>"#,
+            run(&font(name), &text)
+        );
+        pages(&body).remove(0)
+    };
+    // A place for each letter, or for each word where the letters have to be
+    // drawn narrower.
+    let svg = line("Calibri");
+    let calibri = spans(&svg, "several");
+    assert_eq!(calibri.len(), 1, "{svg}");
+    let places = attribute(calibri[0], "x").unwrap();
+    assert!(places.split(' ').count() > 40, "{svg}");
+    let svg = line("Arial Narrow");
+    let narrow = spans(&svg, "several");
+    assert!(narrow.len() > 20, "{svg}");
+    assert!(narrow[0].contains("textLength") && narrow[0].ends_with(">several</tspan>"));
+    assert!(narrow[1].ends_with("> </tspan>") && !narrow[1].contains("textLength"));
+}
+
+/// The lines drawn under or through text: path, colour, width and dashes.
+fn text_lines(svg: &str) -> Vec<[String; 4]> {
+    svg.split("<path ")
+        .skip(1)
+        .filter(|path| path.contains("data-content-kind=\"text-line\""))
+        .map(|path| {
+            let path = format!(" {path}");
+            ["d", "stroke", "stroke-width", "stroke-dasharray"]
+                .map(|name| attribute(&path, name).unwrap_or_default())
+        })
+        .collect()
+}
+
+#[test]
+fn underlines_have_their_kind_and_colour() {
+    let calibri = r#"<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="24"/>"#;
+    let lines = |underline: &str| {
+        let svg = pages(&format!(
+            "<w:p>{}</w:p>",
+            run(&format!("{calibri}{underline}"), "under line")
+        ))
+        .remove(0);
+        let (_, baseline) = position(&svg, "under line");
+        (text_lines(&svg), baseline, svg)
+    };
+    // A plain one is left to the text.
+    for plain in [
+        r#"<w:u w:val="single"/>"#,
+        r#"<w:u w:val="single" w:color="auto"/>"#,
+    ] {
+        let (found, _, svg) = lines(plain);
+        assert!(found.is_empty() && svg.contains("text-decoration=\"underline\""));
+    }
+    let middle = |d: &str| {
+        let rest = d.split_once(['M']).unwrap().1;
+        let y = rest.split([' ', ',', 'H']).nth(1).unwrap();
+        y.parse::<f64>().unwrap()
+    };
+    // Word sets a line of 12 points in Calibri 1.25 points below the baseline
+    // and .75 points thick, and a thick one higher.
+    for (underline, color, top, width, dashes) in [
+        (
+            r#"<w:u w:val="single" w:color="FF0000"/>"#,
+            "#FF0000",
+            1.25,
+            0.75,
+            "",
+        ),
+        (r#"<w:u w:val="dotted"/>"#, "#000000", 1.25, 0.75, "1.5"),
+        (r#"<w:u w:val="dash"/>"#, "#000000", 1.25, 0.75, "4 2"),
+        (
+            r#"<w:u w:val="thick" w:color="C00000"/>"#,
+            "#C00000",
+            0.75,
+            1.5,
+            "",
+        ),
+        (
+            r#"<w:u w:val="dashLongHeavy"/>"#,
+            "#000000",
+            0.75,
+            1.5,
+            "8 4",
+        ),
+    ] {
+        let (found, baseline, svg) = lines(underline);
+        assert!(!svg.contains("text-decoration"), "{svg}");
+        let [[d, stroke, thickness, array]] = found.as_slice() else {
+            panic!("{underline}: {svg}");
+        };
+        assert!(stroke.eq_ignore_ascii_case(color), "{underline}: {stroke}");
+        let thickness = thickness.parse::<f64>().unwrap_or(1.0);
+        assert!((thickness - width).abs() < 0.01, "{underline}: {thickness}");
+        let drawn = middle(d) - thickness / 2.0 - baseline;
+        assert!((drawn - top).abs() < 0.02, "{underline}: {drawn}");
+        assert!(array.starts_with(dashes), "{underline}: {array}");
+        assert_eq!(dashes.is_empty(), array.is_empty(), "{underline}: {array}");
+    }
+    let parts = |underline: &str| {
+        let (found, _, svg) = lines(underline);
+        assert_eq!(found.len(), 1, "{svg}");
+        found[0][0].matches(['M', 'm']).count()
+    };
+    assert_eq!(parts(r#"<w:u w:val="words"/>"#), 2);
+    assert_eq!(parts(r#"<w:u w:val="double"/>"#), 2);
+    assert_eq!(parts(r#"<w:u w:val="wave"/>"#), 1);
+    assert_eq!(parts(r#"<w:u w:val="wavyDouble"/>"#), 2);
+    // Text that is struck out says so itself, however many lines go through it.
+    let (found, _, svg) = lines("<w:dstrike/>");
+    assert!(found.is_empty() && svg.contains("line-through"), "{svg}");
+}
+
+#[test]
+fn a_check_box_without_its_data_shows_nothing() {
+    let field = |data: &str| {
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin">{data}</w:fldChar></w:r><w:r><w:instrText> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+        )
+    };
+    let data = r#"<w:ffData><w:checkBox><w:sizeAuto/></w:checkBox></w:ffData>"#;
+    let svg = &pages(&format!(
+        "<w:p>{}{}<w:r><w:t>Yes</w:t></w:r></w:p>",
+        field(""),
+        field(data)
+    ))[0];
+    assert_eq!(svg.matches("data-content-kind=\"check-box\"").count(), 1);
+}
+
+#[test]
+fn tabs_behind_a_stop_at_the_right_take_no_room() {
+    // The line is 300 points wide, and the next default stop is at 324.
+    let text = |tabs: usize| {
+        pages(&format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="5960"/></w:tabs></w:pPr><w:r><w:t>Left</w:t></w:r><w:r>{}<w:t>Right</w:t></w:r></w:p>"#,
+            "<w:tab/>".repeat(tabs)
+        ))
+        .remove(0)
+    };
+    let (one, many) = (text(1), text(4));
+    assert_eq!(position(&one, "Right"), position(&many, "Right"), "{many}");
+    assert!(close(position(&one, "Right").0, 348.0), "{one}");
+    // Text that has no room there goes to the same stop of the next line.
+    let long = arial_pages(&format!(
+        r#"<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="5960"/></w:tabs></w:pPr><w:r><w:t>{}</w:t></w:r><w:r>{}<w:t>Right</w:t></w:r></w:p>"#,
+        "m".repeat(34),
+        "<w:tab/>".repeat(3)
+    ), &[])
+    .remove(0);
+    let (right, left) = (position(&long, "Right"), position(&one, "Left"));
+    assert!(right.1 > left.1 + 5.0 && close(right.0, 348.0), "{long}");
+}
+
+#[test]
+fn the_tab_after_a_number_can_stop_before_the_indent() {
+    let numbering = r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#;
+    let item = r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="{indent}" w:hanging="{indent}"/></w:pPr><w:r><w:t>Item</w:t></w:r></w:p>"#;
+    let start = |indent: &str, flag: &str| {
+        let settings = format!(
+            r#"<w:settings xmlns:w="w"><w:defaultTabStop w:val="720"/><w:compat>{flag}</w:compat></w:settings>"#
+        );
+        let svg = &pages_with(
+            &item.replace("{indent}", indent),
+            "",
+            &[
+                ("word/numbering.xml", numbering.as_bytes()),
+                ("word/settings.xml", settings.as_bytes()),
+            ],
+        )[0];
+        position(svg, "Item").0
+    };
+    let flag = "<w:doNotUseIndentAsNumberingTabStop/>";
+    assert!(close(start("1200", ""), 110.0));
+    assert!(close(start("1200", flag), 86.0));
+    assert!(close(start("480", flag), 74.0));
+}
+
+#[test]
+fn a_wavy_border_is_a_thin_line_up_and_down() {
+    let page = |kind: &str| {
+        pages(&format!(
+            r#"<w:p><w:pPr><w:pBdr><w:bottom w:val="{kind}" w:sz="48" w:space="1" w:color="FF0000"/></w:pBdr></w:pPr><w:r><w:t>Above</w:t></w:r></w:p>{}"#,
+            paragraph("Below")
+        ))
+        .remove(0)
+    };
+    let (wave, double) = (page("wave"), page("doubleWave"));
+    let line = |svg: &str| {
+        let path = svg
+            .split("<path ")
+            .find(|path| path.contains("#FF0000"))
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            attribute(&format!(" {path}"), "stroke-width").unwrap(),
+            "0.5"
+        );
+        attribute(&format!(" {path}"), "d").unwrap()
+    };
+    assert_eq!(line(&wave).matches('M').count(), 1, "{wave}");
+    assert!(line(&wave).len() > 400, "{wave}");
+    assert_eq!(line(&double).matches('M').count(), 2, "{double}");
+    // It is as high whatever its size says.
+    let plain = pages(&(paragraph("Above") + &paragraph("Below"))).remove(0);
+    let room = position(&wave, "Below").1 - position(&plain, "Below").1;
+    assert!((3.0..6.0).contains(&room), "{room}");
 }

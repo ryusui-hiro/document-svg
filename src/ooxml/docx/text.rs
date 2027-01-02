@@ -7,7 +7,7 @@ use super::model::{
     Object, PAGE_BREAK, RULE_WIDTH,
 };
 use super::run::{Measure, Ruby, RubyAlign, Run, is_shared_symbol};
-use super::styles::{Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
+use super::styles::{HangingStop, Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
 use crate::ooxml::font_metrics::is_cjk;
@@ -88,12 +88,15 @@ pub(super) struct LineRoom<'a> {
     pub(super) margin: f64,
     /// The tab stops, the one of a hanging indent and the default step.
     /// `None` counts a tab as the width of a space.
-    pub(super) tabs: Option<(&'a [TabStop], Option<f64>, f64)>,
+    pub(super) tabs: Option<(&'a [TabStop], Option<HangingStop>, f64)>,
     /// A full stop or a comma may stand past the end of the line. Word lets
     /// it in justified text, and up to Word 2010 in any that doesn't set its
     /// punctuation closer; elsewhere the character before goes with it to the
     /// next line.
     pub(super) hangs: bool,
+    /// So may those of Latin text, which Word lets only where a paragraph or
+    /// its style asks for it.
+    pub(super) hangs_latin: bool,
     /// The spaces of a justified line may shrink to take one more word.
     pub(super) narrows: bool,
     /// Its full-width punctuation may, to take one more character.
@@ -111,6 +114,7 @@ impl LineRoom<'_> {
             margin: width,
             tabs: None,
             hangs: false,
+            hangs_latin: false,
             narrows: false,
             squeezes: false,
             passes: false,
@@ -120,14 +124,15 @@ impl LineRoom<'_> {
 
 impl Glyphs {
     /// `extra` is what the section's character grid adds to each full-width
-    /// and to each narrower character; `compressed` sets punctuation next to punctuation closer.
+    /// and to each narrower character; `pairs` lets marks next to
+    /// each other share an em.
     /// `apart` tells whether kana and kanji stand apart from Latin letters,
     /// and from digits.
     pub(super) fn new(
         runs: &[Run],
         objects: &[Object],
         extra: (f64, f64),
-        compressed: bool,
+        pairs: bool,
         apart: (bool, bool),
     ) -> Self {
         let mut result = Self {
@@ -187,9 +192,7 @@ impl Glyphs {
                 });
             }
         }
-        if compressed {
-            result.compress_punctuation();
-        }
+        result.close_pairs_up(pairs);
         for run in &mut result.runs {
             run.grid_space = extra;
             run.apart = apart;
@@ -202,19 +205,29 @@ impl Glyphs {
         self.strict = strict;
     }
 
-    /// Two marks that each fill half of their em share one: 」「 or 。」.
-    fn compress_punctuation(&mut self) {
+    /// Two marks that each fill half of their em share one: 」「 or 。」. Word
+    /// counts this as kerning, which both have to ask for.
+    fn close_pairs_up(&mut self, pairs: bool) {
+        for run in &mut self.runs {
+            run.closes_up = pairs && run.is_kerned();
+        }
         for index in 1..self.list.len() {
-            let (before, after) = (self.list[index - 1], self.list[index]);
-            let size = self.runs[before.run].font_size;
-            if before.width >= size * 0.9
-                && closes(before.character)
-                && (closes(after.character) || opens(after.character))
-            {
-                self.list[index - 1].width -= size * 0.5;
-                self.runs[before.run].compressed = true;
+            if self.shares_em(index) {
+                let run = self.list[index - 1].run;
+                self.list[index - 1].width -= self.runs[run].font_size * 0.5;
+                self.runs[run].compressed = true;
             }
         }
+    }
+
+    /// Whether the mark at `index` stands in the em of the one before it.
+    fn shares_em(&self, index: usize) -> bool {
+        let (before, after) = (self.list[index - 1], self.list[index]);
+        let run = &self.runs[before.run];
+        run.closes_up
+            && self.runs[after.run].closes_up
+            && run.pairs().share_em(before.character, after.character)
+            && run.measure().advance(before.character) >= run.font_size * 0.9
     }
 
     /// The room that Word leaves before the glyph at `index`, a quarter of
@@ -374,7 +387,8 @@ impl Glyphs {
             if cursor + seam + glyph.width + self.edge(index) > limit + slack
                 && index > from
                 && !(room.hangs
-                    && hangs(glyph.character)
+                    && (hangs(glyph.character)
+                        || (room.hangs_latin && matches!(glyph.character, ',' | '.')))
                     && (cursor <= limit
                         || (room.squeezes
                             && self.squeezed(from, index - 1, cursor - limit, f64::INFINITY))))
@@ -579,24 +593,26 @@ impl Glyphs {
     /// How wide the tab at `index` is, and, where it leads to a stop that
     /// the text ends at, that stop from the start of the line.
     fn tab(&self, index: usize, cursor: f64, room: &LineRoom<'_>) -> (f64, Option<f64>) {
-        let following = || -> f64 {
-            let count = self.list[index + 1..]
+        // `tabs` more that follow at once have no room of their own.
+        let following = |tabs: usize| -> f64 {
+            let count = self.list[index + 1 + tabs..]
                 .iter()
                 .take_while(|glyph| !is_tab(glyph.character) && break_of(glyph.character).is_none())
                 .count();
-            let mut end = index + 1 + count;
+            let mut end = index + 1 + tabs + count;
             // Spaces at the end of a line stand past the stop.
             if !self
                 .list
                 .get(end)
                 .is_some_and(|glyph| is_tab(glyph.character))
             {
-                while end > index + 1 && is_space(self.list[end - 1].character) {
+                while end > index + 1 + tabs && is_space(self.list[end - 1].character) {
                     end -= 1;
                 }
             }
-            self.width(index + 1..end)
+            self.width(index + 1 + tabs..end)
         };
+        let mut more = 0;
         let (stop, kind) = match self.list[index].character {
             CENTER_TAB => (room.width / 2.0, TabKind::Center),
             RIGHT_TAB => (room.width, TabKind::Right),
@@ -619,15 +635,30 @@ impl Glyphs {
                         .any(|own| own.kind == kind && own.position == stop)
                 {
                     let stop = stop - room.start;
-                    return (stop - cursor, Some(stop + following()));
+                    return (stop - cursor, Some(stop + following(0)));
+                }
+                // Behind the last stop, a tab that would lead past the margin
+                // leaves the text where the stop before it has it end.
+                if kind == TabKind::Right {
+                    let (next, _, _) =
+                        next_tab_stop(stop, (0.0, room.margin), stops, hanging, step);
+                    if next > room.margin + 0.01 {
+                        more = self.list[index + 1..]
+                            .iter()
+                            .take_while(|glyph| is_tab(glyph.character))
+                            .count();
+                    }
                 }
                 (stop - room.start, kind)
             }
         };
         let text = match kind {
             TabKind::Left | TabKind::Clear => 0.0,
-            TabKind::Center => following() / 2.0,
-            TabKind::Right | TabKind::Decimal => following(),
+            TabKind::Center => following(0) / 2.0,
+            // Text that has no room before the stop takes the last of them to
+            // the next line.
+            TabKind::Right if following(more) > stop - room.start - cursor => following(0),
+            TabKind::Right | TabKind::Decimal => following(more),
         };
         let held = matches!(kind, TabKind::Right | TabKind::Center | TabKind::Decimal);
         (
@@ -710,6 +741,9 @@ impl Glyphs {
                         && let Some(run) = runs.last_mut()
                     {
                         run.seam = self.seam(index);
+                        if self.shares_em(index) {
+                            run.seam -= run.font_size * 0.5;
+                        }
                     }
                     runs.push(next.clone());
                 }
@@ -831,7 +865,7 @@ pub(super) fn is_tab(character: char) -> bool {
     matches!(character, '\t' | CENTER_TAB | RIGHT_TAB)
 }
 
-fn closes(character: char) -> bool {
+pub(super) fn closes(character: char) -> bool {
     matches!(
         character,
         '、' | '。' | '，' | '．' | '」' | '』' | '）' | '】' | '〕' | '］' | '｝' | '〉' | '》'
@@ -843,7 +877,7 @@ fn is_squeezable(character: char) -> bool {
     closes(character) || opens(character) || character == '・'
 }
 
-fn opens(character: char) -> bool {
+pub(super) fn opens(character: char) -> bool {
     matches!(
         character,
         '「' | '『' | '（' | '【' | '〔' | '［' | '｛' | '〈' | '《'
@@ -937,7 +971,7 @@ fn on_grid(width: f64, character: char, measure: &Measure, extra: (f64, f64)) ->
 }
 
 /// The width of each character of a run on its line.
-fn character_widths(run: &Run) -> Vec<f64> {
+pub(super) fn character_widths(run: &Run) -> Vec<f64> {
     let measure = run.measure();
     if let Some(ruby) = &run.ruby {
         // One character stands in the text for all of it.
@@ -984,12 +1018,13 @@ fn character_widths(run: &Run) -> Vec<f64> {
     if let Some(last) = widths.last_mut() {
         *last += run.seam;
     }
-    if run.compressed {
+    if run.closes_up {
         let characters = run.text.chars().collect::<Vec<_>>();
         for index in 1..characters.len() {
             if widths[index - 1] >= run.font_size * 0.9
-                && closes(characters[index - 1])
-                && (closes(characters[index]) || opens(characters[index]))
+                && run
+                    .pairs()
+                    .share_em(characters[index - 1], characters[index])
             {
                 widths[index - 1] -= run.font_size * 0.5;
             }
@@ -1040,24 +1075,33 @@ fn next_tab_stop(
     cursor: f64,
     (origin, margin): (f64, f64),
     stops: &[TabStop],
-    hanging: Option<f64>,
+    hanging: Option<HangingStop>,
     default_tab: f64,
 ) -> (f64, TabKind, TabLeader) {
     const EPSILON: f64 = 0.1;
+    let step = default_tab.max(1.0);
     let custom = stops.iter().filter(|stop| stop.kind != TabKind::Clear);
     let mut best = custom
         .clone()
         .map(|stop| (origin + stop.position, stop.kind, stop.leader))
         .filter(|(position, _, _)| *position > cursor + EPSILON)
         .min_by(|left, right| left.0.total_cmp(&right.0));
-    if let Some(hanging) = hanging
+    if let Some(HangingStop {
+        position: hanging,
+        after_steps,
+    }) = hanging
         && hanging > cursor + EPSILON
         && best.as_ref().is_none_or(|(position, kind, _)| {
             // A right stop in the same place leaves no room for the text.
             hanging < *position || (*kind == TabKind::Right && hanging < position + EPSILON)
         })
     {
-        best = Some((hanging, TabKind::Left, TabLeader::None));
+        let next = if after_steps && best.is_none() {
+            origin + (((cursor - origin + EPSILON) / step).floor() + 1.0) * step
+        } else {
+            hanging
+        };
+        best = Some((hanging.min(next), TabKind::Left, TabLeader::None));
     }
     if let Some((stop, kind, leader)) = best {
         let stop = if kind == TabKind::Right {
@@ -1070,7 +1114,6 @@ fn next_tab_stop(
     let last_custom = custom
         .map(|stop| origin + stop.position)
         .fold(cursor, f64::max);
-    let step = default_tab.max(1.0);
     let steps = ((last_custom - origin) / step + EPSILON / step).floor() + 1.0;
     (origin + steps * step, TabKind::Left, TabLeader::None)
 }
@@ -1105,7 +1148,7 @@ pub(super) struct LinePlace<'a> {
     /// The right margin.
     pub(super) margin: f64,
     pub(super) stops: &'a [TabStop],
-    pub(super) hanging: Option<f64>,
+    pub(super) hanging: Option<HangingStop>,
     pub(super) default_tab: f64,
 }
 
@@ -1175,7 +1218,7 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
             leader: None,
         });
     }
-    while let Some((tab, piece)) = pieces.next() {
+    while let Some((tab, mut piece)) = pieces.next() {
         let (stop, kind, leader) = match tab {
             CENTER_TAB => (
                 (place.span.0 + place.span.1) / 2.0,
@@ -1191,6 +1234,22 @@ pub(super) fn place_line(runs: Vec<Run>, place: &LinePlace<'_>) -> Vec<LineSegme
                 place.default_tab,
             ),
         };
+        // Tabs that would lead past the margin from there have no room.
+        while kind == TabKind::Right
+            && piece.is_empty()
+            && pieces.peek().is_some()
+            && !matches!(tab, CENTER_TAB | RIGHT_TAB)
+            && next_tab_stop(
+                stop,
+                (place.origin, place.margin),
+                place.stops,
+                place.hanging,
+                place.default_tab,
+            )
+            .0 > place.margin + 0.01
+        {
+            piece = pieces.next().map(|(_, piece)| piece).unwrap_or_default();
+        }
         let (before, after) = box_edges(&piece);
         // Spaces at the end of the line stand past the stop, and at a stop on
         // the right those before the next tab too.
@@ -1570,11 +1629,13 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         .runs
         .iter()
         .any(|run| run.text.chars().any(reads_backwards));
+    // Where one run is given its width, those beside it are too, so that each
+    // can be written where it starts.
+    let kept = (segment.runs.iter()).any(|run| run.measure().gives_width(&run.text))
+        && (!backwards || segment.runs.len() == 1);
     let spaced = !backwards
         && segment.runs.iter().any(|run| {
             run.measure().is_spaced()
-            // A program that stretches such a run may leave the next one.
-            || (segment.runs.len() > 1 && run.measure().is_held())
             || run.look.half_spaces
             || (run.look.proportional_digits == Some(true)
                 && run.text.contains(|character: char| character.is_ascii_digit()))
@@ -1592,18 +1653,31 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
                     .any(|character| takes_gap(run, character) != (character == ' ')
                         || character == '\u{a0}'))
         });
+    // A run that is given its width as a whole loses what its spaces are wider
+    // by: resvg shares that among its letters.
+    let spread = kept
+        && !backwards
+        && (segment.runs.iter()).any(|run| run.gap != 0.0 && run.text.contains(' '));
+    if !spaced
+        && spread
+        && (segment.runs.iter()).any(|run| run.measure().is_far_apart())
+        && (segment.runs.iter()).all(|run| !(run.underline || run.line_through))
+    {
+        let runs = segment.runs.iter().flat_map(words).collect();
+        return (left_edge(segment), TextAnchor::Start, runs);
+    }
+    let spaced = spaced || spread;
     if !spaced {
         let runs = segment
             .runs
             .iter()
             .map(|run| {
                 let width = run_width(run);
-                let particular = run.measure().is_particular();
                 let mut text = run.clone().into_text_run();
                 if run.gap != 0.0 && text.text.contains([' ', '\u{a0}']) {
                     text.word_spacing = gap(run);
                 }
-                if particular && width > 0.0 && text.text.chars().any(|c| !c.is_whitespace()) {
+                if kept && width > 0.0 {
                     text.target_advance = Some(width);
                 }
                 text
@@ -1631,6 +1705,30 @@ pub(super) fn text_runs(segment: &LineSegment) -> (f64, TextAnchor, Vec<TextRun>
         })
         .collect();
     (left, TextAnchor::Start, runs)
+}
+
+/// The words of a run and the spaces between them, each with its own width, so
+/// that another font can be drawn narrower or wider in the place of its own.
+fn words(run: &Run) -> Vec<TextRun> {
+    let plain = run.clone().into_text_run();
+    let mut words: Vec<TextRun> = Vec::new();
+    let mut after_space = None;
+    for (character, width) in run.text.chars().zip(character_widths(run)) {
+        let space = character == ' ';
+        if after_space != Some(space) {
+            words.push(TextRun {
+                text: String::new(),
+                target_advance: Some(0.0),
+                ..plain.clone()
+            });
+            after_space = Some(space);
+        }
+        if let Some(word) = words.last_mut() {
+            word.text.push(character);
+            word.target_advance = word.target_advance.map(|all| all + width);
+        }
+    }
+    words
 }
 
 /// What `word-spacing` adds to each space and no-break space so that the run
@@ -1661,17 +1759,20 @@ pub(super) fn line_room<'a>(
     } else {
         0.0
     };
+    let hangs = style.overflows != Some(false)
+        && (style.justified.is_some()
+            || (settings.compatibility_mode < 15 && !settings.compressed_punctuation));
     LineRoom {
         width: (width - indent).max(6.0),
         start: left + indent,
         margin: left + width + style.right_indent.unwrap_or(0.0),
         tabs: (!style.right_to_left()).then_some((
             style.tabs.as_slice(),
-            (indent < 0.0).then_some(left),
+            (indent < 0.0).then(|| settings.hanging_stop(style, left)),
             settings.default_tab,
         )),
-        hangs: style.justified.is_some()
-            || (settings.compatibility_mode < 15 && !settings.compressed_punctuation),
+        hangs,
+        hangs_latin: hangs && style.overflows == Some(true),
         squeezes: settings.squeezes_punctuation(style.justified),
         passes: settings.compatibility_mode < 15,
         narrows: (settings.compatibility_mode >= 15

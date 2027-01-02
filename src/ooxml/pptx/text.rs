@@ -11,7 +11,7 @@ use super::{
 };
 use crate::ir::{Matrix, Node, Paint, SourceMeta, Stroke, TextAnchor, TextRun};
 use crate::ooxml::docx::format_list_number;
-use crate::ooxml::font_metrics::{FontMetrics, east_asian_of, is_cjk, line_of, reach_of};
+use crate::ooxml::font_metrics::{FontMetrics, before, east_asian_of, is_cjk, line_of, reach_of};
 use crate::ooxml::line_break::{breaks_between, hangs};
 use crate::ooxml::symbol_font::{symbol_font_bullet, symbol_font_text};
 use crate::ooxml::vertical_text::stand_upright_in_shape;
@@ -611,11 +611,7 @@ fn font_stack(latin: &str, east_asian: &str) -> String {
     } else if latin.is_empty() {
         east_asian.to_owned()
     } else {
-        // The generic name that ends the Latin stack would stop the search.
-        let latin = latin
-            .trim_end_matches(", sans-serif")
-            .trim_end_matches(", serif");
-        format!("{latin}, {east_asian}")
+        before(latin, east_asian)
     }
 }
 
@@ -958,11 +954,14 @@ impl<'a> Wrapper<'a> {
                             }
                         }
                     }
-                    for (source, run) in &mut runs {
-                        // Without the font, the text keeps the room it takes
-                        // with it.
-                        if self.metrics[*source].is_proportional() && !run.run.text.is_ascii() {
-                            run.run.target_advance = Some(run.width);
+                    // Without the font, the text keeps the room it takes with
+                    // it, and what stands beside it its place.
+                    if runs
+                        .iter()
+                        .any(|(source, run)| self.metrics[*source].gives_width(&run.run.text))
+                    {
+                        for (_, run) in &mut runs {
+                            run.run.target_advance = Some(run.width).filter(|width| *width > 0.0);
                         }
                     }
                     end = start + width;

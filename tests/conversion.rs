@@ -6788,7 +6788,7 @@ fn preserves_docx_words_and_script_font_fallbacks_when_wrapping() {
 
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     let svg = fs::read_to_string(output.join("page-0001.svg")).unwrap();
-    assert!(svg.contains("font-family=\"Times New Roman, SimSun"));
+    assert!(svg.contains("font-family=\"Times New Roman, &apos;Liberation Serif&apos;, SimSun"));
     assert!(svg.contains(">Alpha Beta</tspan>"));
     assert!(svg.contains(">Gamma</tspan>"));
     assert!(!svg.contains(">Alpha Beta G"));
@@ -7853,7 +7853,8 @@ fn repeats_docx_table_header_rows_on_each_continued_page() {
             index + 1
         );
         assert!(
-            svg.contains("font-weight=\"700\" fill=\"#000000\">INSPECTION_ID<"),
+            svg.contains("font-weight=\"700\" textLength=")
+                && svg.contains("fill=\"#000000\">INSPECTION_ID<"),
             "page {} lost the header's bold text",
             index + 1
         );

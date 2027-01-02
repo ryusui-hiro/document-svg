@@ -104,6 +104,9 @@ pub(super) struct ParagraphStyle {
     /// apart from Latin letters, and from digits.
     pub(super) apart_from_letters: Option<bool>,
     pub(super) apart_from_digits: Option<bool>,
+    /// `<w:overflowPunct>`: whether a full stop or a comma may stand past the
+    /// end of a line.
+    pub(super) overflows: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,6 +288,14 @@ pub(super) struct TabStop {
     pub(super) leader: TabLeader,
 }
 
+/// The tab stop that a hanging indent gives the first line.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct HangingStop {
+    pub(super) position: f64,
+    /// The default stops before it hold too.
+    pub(super) after_steps: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TabKind {
     Left,
@@ -387,6 +398,7 @@ impl ParagraphStyle {
         inherit!(contextual_spacing);
         inherit!(stands);
         inherit!(apart_from_letters);
+        inherit!(overflows);
         inherit!(apart_from_digits);
         self.borders.merge(&other.borders);
         // An indent in characters and one in points replace each other.
@@ -780,6 +792,10 @@ impl Default for Styles {
                 font_size: Some(12.0),
                 space_after: Some(8.0),
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
+                look: Look {
+                    kerning: Some(1.0),
+                    ..Look::default()
+                },
                 ..ParagraphStyle::default()
             },
             by_id: HashMap::new(),
@@ -851,6 +867,7 @@ impl Styles {
                             // A file that names its defaults starts from Word's
                             // own: 10 points and no space after a paragraph.
                             styles.default.fonts = Fonts::default();
+                            styles.default.look = Look::default();
                             styles.default.font_size = Some(10.0);
                             styles.default.space_after = Some(0.0);
                         }
@@ -1654,7 +1671,10 @@ fn apply_text_property(
         "sz" => style.font_size = Some(half_points(start)),
         "b" => style.bold = Some(toggle_value(start)),
         "i" => style.italic = Some(toggle_value(start)),
-        "u" => style.underline = underline_value(start).or(style.underline),
+        "u" => {
+            style.underline = underline_value(start).or(style.underline);
+            style.look.apply(start, name);
+        }
         "strike" | "dstrike" => style.strike = Some(toggle_value(start)),
         "vanish" => style.hidden = Some(toggle_value(start)),
         "caps" => style.caps = Some(toggle_value(start)),
@@ -1829,6 +1849,7 @@ pub(super) fn apply_style_property(
                 _ => Stands::Baseline,
             });
         }
+        "overflowPunct" => style.overflows = Some(toggle_value(start)),
         "autoSpaceDE" => style.apart_from_letters = Some(toggle_value(start)),
         "autoSpaceDN" => style.apart_from_digits = Some(toggle_value(start)),
         "snapToGrid" if stack.last().is_some_and(|item| item == "pPr") => {

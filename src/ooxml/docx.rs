@@ -15,6 +15,7 @@ mod styles;
 mod table;
 mod text;
 mod text_effects;
+mod underline;
 mod vml;
 
 use std::collections::{HashMap, HashSet};
@@ -423,6 +424,8 @@ struct Settings {
     /// `<w:characterSpacingControl>`: punctuation next to punctuation is set
     /// closer.
     compressed_punctuation: bool,
+    /// `<w:noPunctuationKerning>`: kerning is for Latin letters only.
+    spares_punctuation: bool,
     /// `<w:balanceSingleByteDoubleByteWidth>`: the character grid adds to a
     /// narrow character half of what it adds to one that fills an em.
     balances_widths: bool,
@@ -438,6 +441,9 @@ struct Settings {
     /// `<w:ulTrailSpace>`: the line under a text goes on under the spaces that
     /// its line ends in.
     underlines_last_spaces: bool,
+    /// The default tab stops before a hanging indent hold for the tab after a
+    /// number too (`w:doNotUseIndentAsNumberingTabStop`).
+    numbers_pass_indent: bool,
     /// `<w:doNotUseHTMLParagraphAutoSpacing>`: the space after a paragraph and
     /// the space before the next add up, where the larger one is enough.
     spacing_adds_up: bool,
@@ -467,11 +473,13 @@ impl Default for Settings {
             compatibility_mode: 12,
             grid_in_tables: false,
             compressed_punctuation: false,
+            spares_punctuation: false,
             balances_widths: false,
             strict_line_ends: false,
             break_before_mark: false,
             loose_line_breaks: false,
             underlines_last_spaces: false,
+            numbers_pass_indent: false,
             spacing_adds_up: false,
             properties: HashMap::new(),
             character_size: 10.0,
@@ -483,6 +491,14 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The tab stop that a hanging indent to `left` gives the first line.
+    fn hanging_stop(&self, style: &styles::ParagraphStyle, left: f64) -> styles::HangingStop {
+        styles::HangingStop {
+            position: left,
+            after_steps: self.numbers_pass_indent && style.numbering_id.is_some(),
+        }
+    }
+
     /// Whether the pages are the fronts and backs of sheets.
     fn two_sided(&self) -> bool {
         self.even_and_odd_headers || self.mirror_margins
@@ -552,6 +568,9 @@ impl Settings {
                         b"adjustLineHeightInTable" => {
                             settings.grid_in_tables = toggle_value(&start)
                         }
+                        b"doNotUseIndentAsNumberingTabStop" => {
+                            settings.numbers_pass_indent = toggle_value(&start);
+                        }
                         b"splitPgBreakAndParaMark" => {
                             settings.break_before_mark = toggle_value(&start);
                         }
@@ -577,6 +596,9 @@ impl Settings {
                         }
                         b"strictFirstAndLastChars" => {
                             settings.strict_line_ends = toggle_value(&start);
+                        }
+                        b"noPunctuationKerning" => {
+                            settings.spares_punctuation = toggle_value(&start);
                         }
                         b"characterSpacingControl" => {
                             settings.compressed_punctuation =

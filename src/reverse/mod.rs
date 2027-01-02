@@ -11,6 +11,7 @@
 //! picture, and the report counts both, because the result is a reconstruction
 //! from the drawing, not the document the drawing was made from.
 
+pub(crate) mod closer;
 mod docx;
 mod drawingml;
 mod drawio_shapes;
@@ -1457,13 +1458,23 @@ fn parse_svg_length(value: &str) -> Option<f64> {
     points.is_finite().then_some(points)
 }
 
+/// Parses a page to be drawn, with Japanese text set closer where the font it
+/// is meant for is missing.
+fn parse_still(
+    bytes: &[u8],
+    options: &resvg::usvg::Options<'_>,
+) -> std::result::Result<resvg::usvg::Tree, resvg::usvg::Error> {
+    let bytes = closer::closer(bytes, &options.fontdb);
+    resvg::usvg::Tree::from_data(&bytes, options)
+}
+
 fn render_svg_to_pixmap(
     bytes: &[u8],
     width_points: f64,
     height_points: f64,
     options: &resvg::usvg::Options<'_>,
 ) -> Result<resvg::tiny_skia::Pixmap> {
-    let tree = resvg::usvg::Tree::from_data(bytes, options)
+    let tree = parse_still(bytes, options)
         .map_err(|error| Error::InvalidInput(format!("SVG fallback parse failed: {error}")))?;
     render_tree_to_pixmap(&tree, width_points, height_points)
 }
@@ -1514,7 +1525,7 @@ pub(crate) fn draw_page_for_comparison(bytes: &[u8]) -> Result<DrawnPage> {
     }
     validate_svg_document(bytes, 0)?;
     let (width_points, height_points) = svg_dimensions(bytes)?;
-    let tree = resvg::usvg::Tree::from_data(bytes, &system_render_options())
+    let tree = parse_still(bytes, &system_render_options())
         .map_err(|error| Error::InvalidInput(format!("SVG parse failed: {error}")))?;
     let pixmap = render_tree_to_pixmap(&tree, width_points, height_points)?;
     let size = tree.size();
@@ -1552,7 +1563,7 @@ pub(crate) fn draw_still_png(bytes: &[u8], width: u32, height: u32) -> Result<Ve
         )));
     }
     validate_svg_document(bytes, 0)?;
-    let tree = resvg::usvg::Tree::from_data(bytes, &system_render_options())
+    let tree = parse_still(bytes, &system_render_options())
         .map_err(|error| Error::InvalidInput(format!("SVG parse failed: {error}")))?;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| {
         Error::LimitExceeded(format!(
@@ -1593,7 +1604,7 @@ pub(crate) fn parse_page_for_drawing(bytes: &[u8]) -> Result<ParsedPage> {
         )));
     }
     validate_svg_document(bytes, 0)?;
-    let tree = resvg::usvg::Tree::from_data(bytes, &system_render_options())
+    let tree = parse_still(bytes, &system_render_options())
         .map_err(|error| Error::InvalidInput(format!("SVG parse failed: {error}")))?;
     let size = tree.size();
     let (scale, offset) =

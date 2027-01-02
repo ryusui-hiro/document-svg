@@ -648,7 +648,7 @@ pub(super) struct BorderLine {
     pub(super) color: String,
     pub(super) width: f64,
     pub(super) kind: BorderKind,
-    /// `wave` and `doubleWave`, which take more room than they are wide.
+    /// `wave` and `doubleWave`, which are as high whatever their width.
     pub(super) waves: bool,
     /// How far the line stands from what it goes around, in points.
     pub(super) space: f64,
@@ -701,10 +701,16 @@ impl BorderLine {
         }
     }
 
+    /// How high a wave is, as Word prints it.
+    pub(super) const WAVE: f64 = 3.5;
+
     /// How much room the line takes across.
     pub(super) fn extent(&self) -> f64 {
-        let across = self.stripes().iter().sum::<f64>();
-        if self.waves { across * 2.5 } else { across }
+        match (self.waves, self.kind) {
+            (true, BorderKind::Double) => Self::WAVE * 1.5,
+            (true, _) => Self::WAVE,
+            _ => self.stripes().iter().sum::<f64>(),
+        }
     }
 
     /// The widths of the lines side by side and of the gaps between them, in

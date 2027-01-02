@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::element::Element;
-use super::super::font_metrics::{FontMetrics, reach_of, with_fallback};
+use super::super::font_metrics::{FontMetrics, reach_of, stack_of, with_fallback};
 use super::super::gradient::blended_stops;
 use super::super::pptx::{
     Theme, drawingml_preset_color, line_cap, preset_dash, shorten_dashes,
@@ -102,7 +102,7 @@ impl Font {
     pub fn run(&self, text: String) -> TextRun {
         let metrics = self.metrics();
         let target_advance = metrics
-            .is_particular()
+            .gives_width(&text)
             .then(|| metrics.width(&text) * self.size)
             .filter(|width| *width > 0.0);
         TextRun {
@@ -622,13 +622,6 @@ fn index(parent: &Element, name: &str) -> Option<usize> {
     (0.0..1e6).contains(&value).then_some(value as usize)
 }
 
-fn stack(latin: &str, east_asian: &str) -> String {
-    let latin = latin
-        .trim_end_matches(", sans-serif")
-        .trim_end_matches(", serif");
-    format!("{latin}, {}", with_fallback(east_asian))
-}
-
 /// The place that a `c:layout` gives a part.
 fn place(parent: &Element) -> Option<Place> {
     let layout = parent.child("layout")?.child("manualLayout")?;
@@ -651,7 +644,7 @@ impl<'a> Reader<'a> {
         let family = match (theme.latin.trim(), theme.east_asian.trim()) {
             ("", east_asian) => east_asian.to_owned(),
             (latin, "") => latin.to_owned(),
-            (latin, east_asian) => stack(latin, east_asian),
+            (latin, east_asian) => stack_of(latin, east_asian),
         };
         let mut reader = Self {
             theme,
@@ -928,13 +921,13 @@ impl Reader<'_> {
             self.typeface(properties, "ea"),
         ) {
             (Some(latin), Some(east_asian)) if !east_asian.is_empty() && latin != east_asian => {
-                stack(&latin, &east_asian)
+                stack_of(&latin, &east_asian)
             }
             (Some(latin), _) => {
                 if self.theme.east_asian.trim().is_empty() || latin == self.theme.east_asian {
                     latin
                 } else {
-                    stack(&latin, self.theme.east_asian)
+                    stack_of(&latin, self.theme.east_asian)
                 }
             }
             (None, _) => base.family.clone(),

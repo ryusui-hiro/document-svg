@@ -3,6 +3,7 @@
 mod feet;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::ops::Range;
 
 use self::feet::{FootNote, MOST_TRIES, NoteColumns, NoteCounts, count_by_page, filled, learn};
@@ -301,6 +302,18 @@ impl Buffer {
             })
     }
 
+    /// How much room the first piece takes, where the space after it may stand
+    /// in `margin`.
+    pub(super) fn first_room(&self, margin: f64) -> f64 {
+        let after = self
+            .marks
+            .iter()
+            .find(|mark| !mark.keeps)
+            .filter(|mark| mark.least.is_none())
+            .map_or(0.0, |mark| (mark.after - margin).max(0.0));
+        self.first_height() + after
+    }
+
     /// Splits off the pieces that end within `height`. `None` for either part
     /// that would be empty.
     pub(super) fn split(self, height: f64) -> (Option<Self>, Option<Self>) {
@@ -308,18 +321,13 @@ impl Buffer {
     }
 
     /// Splits off the pieces that end within `height`, as [`Self::split`]
-    /// does. The space after a paragraph that others follow has to end within
-    /// it too, but may stand in the room of `margin` below.
+    /// does. The space after a paragraph has to end within it too, but may
+    /// stand in the room of `margin` below.
     pub(super) fn split_above(self, height: f64, margin: f64) -> (Option<Self>, Option<Self>) {
-        let last = self.marks.len().saturating_sub(1);
         let count = self
             .marks
             .iter()
-            .enumerate()
-            .take_while(|(index, mark)| {
-                let after = if *index == last { 0.0 } else { mark.after };
-                mark.bottom + (after - margin).max(0.0) <= height + 0.05
-            })
+            .take_while(|mark| mark.bottom + (mark.after - margin).max(0.0) <= height + 0.05)
             .count();
         let held = |count: usize| count < self.marks.len() && self.marks[count - 1].keeps;
         let count = (1..=count).rev().find(|count| !held(*count)).unwrap_or(0);
@@ -546,6 +554,8 @@ pub(super) struct Counters {
 
 /// Text boxes in tables in text boxes, and so on.
 const MAX_REGION_DEPTH: usize = 24;
+/// The longest path that the waves of a border are written to, in bytes.
+const MOST_WAVES: usize = 200_000;
 /// How many paragraphs that are kept with the next are looked at.
 const LONGEST_KEPT: usize = 40;
 
@@ -2323,7 +2333,7 @@ impl Layout<'_> {
             runs,
             &paragraph.objects,
             (extra, if balanced { extra / 2.0 } else { extra }),
-            self.settings.compressed_punctuation,
+            !self.settings.spares_punctuation,
             (
                 style.apart_from_letters.unwrap_or(true),
                 style.apart_from_digits.unwrap_or(true),
@@ -3315,7 +3325,7 @@ impl Layout<'_> {
                 stops: &style.tabs,
                 // A hanging indent is also a tab stop for the first line,
                 // which is how a list number's tab reaches the text column.
-                hanging: (first_indent < 0.0).then_some(start),
+                hanging: (first_indent < 0.0).then(|| self.settings.hanging_stop(style, start)),
                 default_tab: self.settings.default_tab,
             },
         );
@@ -3467,6 +3477,12 @@ impl Layout<'_> {
             }
             self.run_grounds(&segment, top, height);
             self.emphasis_marks(&segment, &id_prefix, &meta, y);
+            let mut segment = segment;
+            for node in super::underline::draw_lines(&mut segment, y, &meta, || {
+                format!("{id_prefix}-line-{}", self.next_id())
+            }) {
+                self.push(node);
+            }
             if segment
                 .runs
                 .iter()
@@ -3977,8 +3993,33 @@ impl Layout<'_> {
             (-along.1, along.0)
         };
         let mut offset = -line.extent() / 2.0;
+        if line.waves {
+            // Up and down at half a right angle, twice for `doubleWave`.
+            let point = |far: f64, aside: f64| {
+                format!(
+                    "{} {}",
+                    fmt(x1 + along.0 * far + across.0 * aside),
+                    fmt(y1 + along.1 * far + across.1 * aside)
+                )
+            };
+            let mut d = String::new();
+            let mut top = offset;
+            while top + BorderLine::WAVE < line.extent() / 2.0 + 0.01 {
+                let (mut far, mut low) = (0.0, true);
+                let _ = write!(d, "M{}", point(far, top + BorderLine::WAVE));
+                while far < length && d.len() < MOST_WAVES {
+                    let step = (length - far).min(BorderLine::WAVE);
+                    far += step;
+                    let aside = if low { BorderLine::WAVE - step } else { step };
+                    let _ = write!(d, "L{}", point(far, top + aside));
+                    low = !low;
+                }
+                top += BorderLine::WAVE / 2.0;
+            }
+            paths.push((0.5, d));
+        }
         for (index, width) in line.stripes().into_iter().enumerate() {
-            if index % 2 == 0 {
+            if index % 2 == 0 && !line.waves {
                 let middle = offset + width / 2.0;
                 let (start, end) = (middle * corners.0, middle * corners.1);
                 let d = straight(

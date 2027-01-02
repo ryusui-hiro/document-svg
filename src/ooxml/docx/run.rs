@@ -8,12 +8,14 @@ use quick_xml::events::BytesStart;
 
 use super::layout::NoteReference;
 use super::styles::{ParagraphStyle, Shading, Styles, shading_fill};
+use super::text::{closes, opens};
 use super::text_effects::TextEffects;
+use super::underline::Underline;
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
 use crate::ooxml::font_metrics::{
     FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_gone, is_known,
-    is_latin_only, is_shared_mark, line_of, plain_name, with_fallback,
+    is_latin_only, is_shared_mark, line_of, plain_name, stack_of, with_fallback,
 };
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::symbol_font::symbol_font_text;
@@ -211,9 +213,7 @@ impl Fonts {
             {
                 with_fallback(latin)
             }
-            (Some(latin), Some(east_asian)) => {
-                format!("{latin}, {}", with_fallback(east_asian))
-            }
+            (Some(latin), Some(east_asian)) => stack_of(latin, east_asian),
         }
     }
 }
@@ -233,12 +233,17 @@ pub(super) struct Look {
     pub(super) shading: Option<Option<Shading>>,
     pub(super) border: Option<Option<BorderLine>>,
     pub(super) emphasis: Option<Option<Emphasis>>,
+    /// `<w:u>`, where the line is not a plain one.
+    pub(super) underline: Option<Option<Underline>>,
     /// `<w:spacing>`: points added after each character.
     pub(super) spacing: Option<f64>,
     /// `<w:w>`: the width of the characters, 1 for as they are.
     pub(super) scale: Option<f64>,
     /// `<w:kern>`: the font size from which on kerning is on; none at 0.
     pub(super) kerning: Option<f64>,
+    /// `<w:lang w:eastAsia="">`: which marks of the language share an em
+    /// where the text is kerned.
+    pub(super) pairs: Option<MarkPairs>,
     /// `<w:position>`: how far the text is raised, in points.
     pub(super) raised: Option<f64>,
     /// `<w:smallCaps>`: lower-case letters print as smaller capitals.
@@ -262,6 +267,52 @@ pub(super) struct Look {
     pub(super) half_spaces: bool,
 }
 
+/// Which full-width marks share an em with the one before them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum MarkPairs {
+    /// Japanese, and Chinese in simplified characters.
+    #[default]
+    All,
+    /// Chinese in traditional characters, whose 、 and 。 stand in the middle
+    /// of their em.
+    AfterBrackets,
+    /// Other languages: 」「 alone.
+    Brackets,
+    /// Korean.
+    None,
+}
+
+impl MarkPairs {
+    fn of(language: &str) -> Self {
+        let language = language.to_ascii_lowercase();
+        let is = |names: &[&str]| names.iter().any(|name| language.starts_with(name));
+        if is(&["zh-tw", "zh-hk", "zh-mo", "zh-hant"]) {
+            Self::AfterBrackets
+        } else if is(&["ja", "zh"]) {
+            Self::All
+        } else if is(&["ko"]) {
+            Self::None
+        } else {
+            Self::Brackets
+        }
+    }
+
+    /// Whether the empty halves of `before` and `after` meet.
+    pub(super) fn share_em(self, before: char, after: char) -> bool {
+        let stops = |character| matches!(character, '、' | '。' | '，' | '．');
+        let is_middle = |character| matches!(character, '・' | '：' | '；');
+        let joins = (closes(before) && (closes(after) || opens(after) || is_middle(after)))
+            || ((opens(before) || is_middle(before)) && opens(after));
+        joins
+            && match self {
+                Self::All => true,
+                Self::AfterBrackets => !stops(before),
+                Self::Brackets => closes(before) && !stops(before) && opens(after),
+                Self::None => false,
+            }
+    }
+}
+
 impl Look {
     pub(super) fn merge(&mut self, other: &Self) {
         macro_rules! inherit {
@@ -275,7 +326,8 @@ impl Look {
             highlight, shading, border, emphasis, spacing, scale, raised, fit
         );
         self.effects.merge(&other.effects);
-        inherit!(small_capitals, kerning, proportional_digits);
+        inherit!(underline);
+        inherit!(small_capitals, kerning, pairs, proportional_digits);
         inherit!(complex, complex_size, complex_bold, complex_italic);
     }
 
@@ -286,6 +338,12 @@ impl Look {
         }
         let value = || attribute(start, b"val").unwrap_or_default();
         match name {
+            // Whether there is a line at all is kept with the run.
+            "u" => {
+                if attribute(start, b"val").is_some() {
+                    self.underline = Some(Underline::read(start));
+                }
+            }
             "smallCaps" => self.small_capitals = Some(toggle_value(start)),
             "rtl" | "cs" => self.complex = Some(toggle_value(start)),
             "szCs" => {
@@ -337,6 +395,11 @@ impl Look {
                     (width > 0.0).then(|| (width, attribute(start, b"id").unwrap_or_default()));
             }
             "kern" => self.kerning = Some(parse_f64(attribute(start, b"val"), 0.0) / 2.0),
+            "lang" => {
+                if let Some(language) = attribute(start, b"eastAsia") {
+                    self.pairs = Some(MarkPairs::of(&language));
+                }
+            }
             "numSpacing" => self.proportional_digits = Some(value() == "proportional"),
             "position" => {
                 self.raised =
@@ -401,7 +464,9 @@ pub(super) struct Run {
     pub(super) object: Option<(usize, f64)>,
     /// What the section's character grid adds to full-width characters.
     pub(super) grid_space: (f64, f64),
-    /// Punctuation next to punctuation in the run is set closer.
+    /// Two marks next to each other in the run share an em.
+    pub(super) closes_up: bool,
+    /// Some do.
     pub(super) compressed: bool,
     /// Whether kana and kanji stand apart from Latin letters, and from
     /// digits.
@@ -577,7 +642,10 @@ impl Run {
             }
             "b" => self.bold = toggle_value(start),
             "i" => self.italic = toggle_value(start),
-            "u" => self.underline = underline_value(start).unwrap_or(self.underline),
+            "u" => {
+                self.underline = underline_value(start).unwrap_or(self.underline);
+                self.look.apply(start, name);
+            }
             "strike" | "dstrike" => self.line_through = toggle_value(start),
             "vertAlign" => {
                 self.set_vertical_alignment(&attribute(start, b"val").unwrap_or_default());
@@ -623,6 +691,17 @@ impl Run {
         joined
     }
 
+    /// Whether pairs of its characters are kerned.
+    pub(super) fn is_kerned(&self) -> bool {
+        let size = self.font_size + self.shrunk;
+        (self.look.kerning).is_some_and(|least| least > 0.0 && least <= size)
+    }
+
+    /// Which marks share an em in the language of the run.
+    pub(super) fn pairs(&self) -> MarkPairs {
+        self.look.pairs.unwrap_or_default()
+    }
+
     /// Whether a run is the same as this one but for its text, and kerned.
     fn goes_on_in(&self, next: &Self) -> bool {
         let stands_for_text = |run: &Self| {
@@ -633,8 +712,7 @@ impl Run {
                 && !run.horizontal_in_vertical
                 && !run.text.contains(is_private)
         };
-        let size = self.font_size + self.shrunk;
-        (self.look.kerning).is_some_and(|least| least > 0.0 && least <= size)
+        self.is_kerned()
             && stands_for_text(self)
             && stands_for_text(next)
             && self.style_id == next.style_id
@@ -680,6 +758,9 @@ impl Run {
             }
             self.bold = self.look.complex_bold.unwrap_or(false);
             self.italic = self.look.complex_italic.unwrap_or(false);
+        }
+        if let Some(Some(underline)) = &mut self.look.underline {
+            underline.settle(theme);
         }
         let face = self.fonts.latin.as_deref().and_then(face_name);
         if let Some((family, bold, italic)) = face {
@@ -932,8 +1013,7 @@ impl Run {
             prefers_east_asian: self.fonts.prefers_east_asian == Some(true),
             pictures: self.fonts.latin.as_deref().is_some_and(is_symbol_font),
             own_signs: self.fonts.latin.as_deref().is_some_and(has_pictures),
-            kerned: (self.look.kerning)
-                .is_some_and(|size| size > 0.0 && size <= self.font_size + self.shrunk),
+            kerned: self.is_kerned(),
             half_spaces: self.look.half_spaces,
             proportional_digits: self.look.proportional_digits == Some(true),
         }
@@ -1129,13 +1209,13 @@ impl Measure {
     }
 
     /// Whether another font would set the text at another width.
-    pub(super) fn is_particular(&self) -> bool {
-        self.metrics.is_proportional() || self.metrics.is_held() || (self.scale - 1.0).abs() > 1e-6
+    pub(super) fn gives_width(&self, text: &str) -> bool {
+        self.metrics.gives_width(text)
+            || ((self.scale - 1.0).abs() > 1e-6 && text.chars().any(|c| !c.is_whitespace()))
     }
 
-    /// Whether the document holds the font itself.
-    pub(super) fn is_held(&self) -> bool {
-        self.metrics.is_held()
+    pub(super) fn is_far_apart(&self) -> bool {
+        self.metrics.is_far_apart()
     }
 
     pub(super) fn is_spaced(&self) -> bool {
