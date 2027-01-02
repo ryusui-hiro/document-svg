@@ -2475,7 +2475,7 @@ impl Layout<'_> {
             if is_tab(character) {
                 continue;
             }
-            let reach = run.reach(run.fonts.draws_east_asian(character), stands);
+            let reach = run.reach_of(character, stands);
             let rise = run.ruby.as_ref().map_or(0.0, |ruby| ruby.rise());
             // A number makes its line taller above the text alone.
             if !run.is_number {

@@ -10,6 +10,7 @@ use super::run::{Measure, Ruby, RubyAlign, Run, is_shared_symbol};
 use super::styles::{HangingStop, Justified, ParagraphStyle, TabKind, TabLeader, TabStop};
 use super::{CENTER_TAB, RIGHT_TAB, Settings};
 use crate::ir::{Paint, TextAnchor, TextRun};
+use crate::ooxml::arabic;
 use crate::ooxml::font_metrics::is_cjk;
 use crate::ooxml::line_break::{hangs, word_breaks_between};
 use crate::svg::is_all_backward;
@@ -765,7 +766,7 @@ impl Glyphs {
         &'a self,
         line: &'a Line,
     ) -> impl Iterator<Item = (&'a Run, char)> + 'a {
-        let mut last = (usize::MAX, false, false);
+        let mut last = (usize::MAX, false, false, false);
         let runs = &self.runs;
         self.list[line.range.clone()]
             .iter()
@@ -776,6 +777,7 @@ impl Glyphs {
                     glyph.run,
                     runs[glyph.run].fonts.draws_east_asian(glyph.character),
                     is_tab(glyph.character),
+                    arabic::is_letter(glyph.character),
                 );
                 std::mem::replace(&mut last, key) != key
             })

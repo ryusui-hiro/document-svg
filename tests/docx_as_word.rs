@@ -3985,6 +3985,11 @@ fn arabic_letters_are_as_wide_as_they_are_joined() {
     assert!(close(wide("ب"), 7.13), "{}", wide("ب"));
     // Lam and alef are one sign.
     assert!(close(wide("لا"), 5.44), "{}", wide("لا"));
+    // They join across runs that look the same.
+    let split = wide(&format!(
+        "ببب</w:t></w:r><w:r><w:rPr>{arial}<w:highlight w:val=\"yellow\"/></w:rPr><w:t>ببب"
+    ));
+    assert!(close(split, wide("بببببب")), "{split}");
     // Word shows Arial for a font that the computer lacks.
     let missing = marked_width(r#"<w:rFonts w:cs="B Zar"/><w:rtl/>"#, "ببب");
     assert!(close(missing, 12.01), "{missing}");
@@ -4047,4 +4052,25 @@ fn digits_are_in_the_latin_font_where_the_arabic_one_is_missing() {
     // That font has digits of its own.
     let known = shown(r#"w:ascii="Georgia" w:cs="Courier New""#);
     assert!(!known.contains("Georgia"), "{known}");
+}
+
+#[test]
+fn arabic_letters_take_the_height_of_arial_from_a_font_without_them() {
+    let first = |text: &str| {
+        let line = |text: &str| {
+            format!(
+                r#"<w:p><w:r><w:rPr><w:rFonts w:ascii="Aptos" w:cs="Aptos"/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+            )
+        };
+        let body = line(text) + &paragraph("next");
+        position(&arial_pages(&body, &[])[0], "next").1
+    };
+    // 1.149 instead of 1.221 em; a full stop is of the font itself.
+    assert!(
+        close(first("ببب"), first("text") - 1.44),
+        "{} {}",
+        first("ببب"),
+        first("text")
+    );
+    assert!(first("ببب.") > first("text") - 0.1);
 }

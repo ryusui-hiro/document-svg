@@ -13,6 +13,7 @@ use super::text_effects::TextEffects;
 use super::underline::Underline;
 use super::{BorderLine, TWIPS_PER_POINT, border_line, toggle_value, underline_value};
 use crate::ir::{Paint, TextRun};
+use crate::ooxml::arabic;
 use crate::ooxml::font_metrics::{
     FontMetrics, face_name, is_cjk, is_east_asian, is_for_east_asian, is_gone, is_known,
     is_latin_only, is_shared_mark, line_of, plain_name, stack_of, with_fallback,
@@ -685,7 +686,7 @@ impl Run {
     }
 
     /// Puts runs together that Word split only for its own bookkeeping, so
-    /// that the characters on both sides of a split are kerned.
+    /// that the characters on both sides of a split are kerned or joined.
     pub(super) fn joined(runs: Vec<Self>) -> Vec<Self> {
         let mut joined = Vec::<Self>::with_capacity(runs.len());
         for run in runs {
@@ -718,7 +719,8 @@ impl Run {
                 && !run.horizontal_in_vertical
                 && !run.text.contains(is_private)
         };
-        self.is_kerned()
+        // Arabic letters join across such a split.
+        (self.is_kerned() || (arabic::joins(&self.text) && arabic::joins(&next.text)))
             && stands_for_text(self)
             && stands_for_text(next)
             && self.style_id == next.style_id
@@ -1086,6 +1088,19 @@ impl Run {
         // Raised text reaches further up, and less far down.
         let offset = self.raised - stands.offset(above, below);
         ((above + offset).max(0.0), (below - offset).max(0.0))
+    }
+
+    /// The same of one of its characters, in the font that draws it.
+    pub(super) fn reach_of(&self, character: char, stands: Stands) -> (f64, f64) {
+        let is_lacking = arabic::is_letter(character)
+            && (self.fonts.latin.as_deref())
+                .is_some_and(|font| arabic::is_lacked_by(&plain_name(font)));
+        if is_lacking {
+            let mut run = self.with_text(character);
+            run.fonts.latin = Some("Arial".to_owned());
+            return run.reach(false, stands);
+        }
+        self.reach(self.fonts.draws_east_asian(character), stands)
     }
 
     /// How far above the baseline the rule over the notes of a page stands.

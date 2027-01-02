@@ -32,9 +32,28 @@ pub(super) fn joins(text: &str) -> bool {
         .any(|character| matches!(character, '\u{620}'..='\u{6d3}'))
 }
 
-/// Whether `character` is an Arabic letter, or the shape of one.
+/// Whether `character` is an Arabic letter, the shape of one, or a mark or
+/// digit that only such fonts have.
 pub(super) fn is_letter(character: char) -> bool {
-    matches!(character, '\u{620}'..='\u{6d3}' | '\u{fb50}'..='\u{fbff}' | '\u{fe80}'..='\u{fefc}')
+    matches!(character, '\u{60c}' | '\u{61b}' | '\u{61f}'..='\u{6d3}' | '\u{fb50}'..='\u{fbff}' | '\u{fe80}'..='\u{fefc}')
+}
+
+/// Whether a common font has no Arabic letters, and Word takes those of Arial.
+pub(super) fn is_lacked_by(plain_name: &str) -> bool {
+    plain_name.starts_with("aptos")
+        || matches!(
+            plain_name,
+            "bookantiqua"
+                | "cambria"
+                | "candara"
+                | "centurygothic"
+                | "constantia"
+                | "corbel"
+                | "garamond"
+                | "georgia"
+                | "trebuchetms"
+                | "verdana"
+        )
 }
 
 /// The shape of each letter of `text`. Lam and the alef after it make one sign
