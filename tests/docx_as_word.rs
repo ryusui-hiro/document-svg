@@ -1669,6 +1669,29 @@ fn the_grid_of_a_table_with_gaps_holds_those_gaps() {
 }
 
 #[test]
+fn the_indent_of_a_first_line_does_not_widen_a_column() {
+    let cell = |properties: &str, text: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="100" w:type="dxa"/></w:tcPr>{}</w:tc>"#,
+            formatted(properties, text)
+        )
+    };
+    let second = |indent: &str| {
+        let body = format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="100"/><w:gridCol w:w="100"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#,
+            cell(indent, "first"),
+            cell("", "second")
+        );
+        position(&arial_pages(&body, &[])[0], "second").0
+    };
+    let plain = second("");
+    assert!(close(
+        second(r#"<w:ind w:left="200" w:firstLine="600"/>"#),
+        plain + 10.0
+    ));
+}
+
+#[test]
 fn an_emoji_makes_its_line_taller() {
     let next = |text: &str| {
         let body = paragraph(text) + &paragraph("next");
