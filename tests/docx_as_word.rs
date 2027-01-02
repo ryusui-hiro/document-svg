@@ -3212,8 +3212,11 @@ fn a_chinese_font_that_windows_has_no_more_is_as_high_as_what_word_shows_for_it(
         .remove(0);
         position_of(&svg, "第二") - position_of(&svg, "第一")
     };
-    // Microsoft YaHei, or the font that the document names beside it.
-    assert!(close(gap(""), 17.16), "{}", gap(""));
+    // SimSun where the document tells nothing of the font, or else Microsoft
+    // YaHei or the font that it names beside it.
+    assert!(close(gap(""), 13.0), "{}", gap(""));
+    let listed = r#"<w:font w:name="仿宋_GB2312"><w:charset w:val="86"/><w:family w:val="modern"/></w:font>"#;
+    assert!(close(gap(listed), 17.16), "{}", gap(listed));
     let other = r#"<w:font w:name="仿宋_GB2312"><w:altName w:val="仿宋"/></w:font>"#;
     assert!(close(gap(other), 13.0), "{}", gap(other));
 }
@@ -3859,4 +3862,100 @@ fn a_wavy_border_is_a_thin_line_up_and_down() {
     let plain = pages(&(paragraph("Above") + &paragraph("Below"))).remove(0);
     let room = position(&wave, "Below").1 - position(&plain, "Below").1;
     assert!((3.0..6.0).contains(&room), "{room}");
+}
+
+#[test]
+fn the_text_of_a_header_goes_round_a_picture_of_a_later_paragraph() {
+    // The picture hangs on the second paragraph and starts above the first.
+    let shape = |wrap: &str| {
+        format!(
+            r#"<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" relativeHeight="1" behindDoc="0"><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>-254000</wp:posOffset></wp:positionV><wp:extent cx="508000" cy="635000"/>{wrap}<a:graphic><a:graphicData><wps:wsp><wps:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>"#
+        )
+    };
+    let starts = |wrap: &str| {
+        let header = format!(
+            r#"<w:hdr xmlns:w="w" xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps">{}<w:p>{}<w:r><w:t>second</w:t></w:r></w:p></w:hdr>"#,
+            paragraph("first"),
+            shape(wrap)
+        );
+        let styles = arial("<w:pPrDefault/>", "");
+        let svg = pages_with(
+            &paragraph("text"),
+            r#"<w:headerReference w:type="default" r:id="header"/>"#,
+            &[
+                ("word/styles.xml", styles.as_bytes()),
+                ("word/header.xml", header.as_bytes()),
+            ],
+        )
+        .remove(0);
+        (position(&svg, "first").0, position(&svg, "second").0)
+    };
+    let (left, _) = starts("<wp:wrapNone/>");
+    let (first, second) = starts(r#"<wp:wrapSquare wrapText="bothSides"/>"#);
+    assert!(close(first, left + 40.0), "{first} {left}");
+    assert!(close(second, first), "{second} {first}");
+}
+
+#[test]
+fn a_missing_chinese_font_is_shown_as_word_shows_it() {
+    let table = r#"<w:fonts xmlns:w="w"><w:font w:name="NoSuchSong"><w:charset w:val="86"/><w:family w:val="roman"/></w:font><w:font w:name="NoSuchHei"><w:charset w:val="86"/><w:family w:val="auto"/></w:font><w:font w:name="仿宋_GB2312"><w:charset w:val="86"/><w:family w:val="modern"/></w:font></w:fonts>"#;
+    let shown = |name: &str, table: &str| {
+        let body = format!(
+            r#"<w:p><w:r><w:rPr><w:rFonts w:eastAsia="{name}" w:hint="eastAsia"/></w:rPr><w:t>汉字</w:t></w:r></w:p>"#
+        );
+        arial_pages(&body, &[("word/fontTable.xml", table.as_bytes())]).remove(0)
+    };
+    for (name, font) in [
+        ("NoSuchSong", "SimSun"),
+        ("NoSuchHei", "Microsoft YaHei"),
+        ("仿宋_GB2312", "Microsoft YaHei"),
+    ] {
+        let svg = shown(name, table);
+        assert!(svg.contains(font) && !svg.contains(name), "{name}: {svg}");
+    }
+    // With nothing said about it, Word takes SimSun.
+    let svg = shown("楷体_GB2312", r#"<w:fonts xmlns:w="w"/>"#);
+    assert!(svg.contains("SimSun"), "{svg}");
+}
+
+#[test]
+fn an_en_space_is_as_wide_as_the_dash_of_its_font() {
+    // Five of 0.556 em, as in an empty field of a form.
+    let body = format!(
+        r#"<w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t xml:space="preserve">{}</w:t></w:r><w:r><w:t>end</w:t></w:r></w:p>"#,
+        "\u{2002}".repeat(5)
+    );
+    let svg = arial_pages(&body, &[]).remove(0);
+    let (_, mark) = svg.split_once("docx-highlight").unwrap();
+    let path = attribute(mark, "d").unwrap();
+    let (_, path) = path.split_once('h').unwrap();
+    let wide = path.split(|c: char| c.is_ascii_alphabetic()).next();
+    let wide = wide.unwrap().parse::<f64>().unwrap();
+    assert!(close(wide, 27.8), "{wide}");
+}
+
+#[test]
+fn bullets_are_as_large_as_in_the_symbol_fonts() {
+    for (code, font, character, size) in [
+        ("\u{f0b7}", "Symbol", '•', 13.17),
+        ("\u{f06e}", "Wingdings", '■', 11.96),
+        ("\u{f06c}", "Wingdings", '●', 13.47),
+        ("\u{f0a7}", "Wingdings", '▪', 11.69),
+    ] {
+        let numbering = format!(
+            r#"<w:numbering xmlns:w="w"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="{code}"/><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}"/></w:rPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#
+        );
+        let item = formatted(
+            r#"<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>"#,
+            "item",
+        );
+        let svg = arial_pages(&item, &[("word/numbering.xml", numbering.as_bytes())]).remove(0);
+        let bullet = spans(&svg, &character.to_string())[0];
+        let drawn = attribute(bullet, "font-size").unwrap().parse::<f64>();
+        assert!(close(drawn.unwrap(), size), "{font}: {svg}");
+        // It changes neither the line nor the text beside it.
+        let (_, y) = position(&svg, "item");
+        let plain = position(&arial_pages(&paragraph("item"), &[])[0], "item").1;
+        assert!(y >= plain - 0.01, "{y} {plain}");
+    }
 }
