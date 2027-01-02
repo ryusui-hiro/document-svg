@@ -1620,6 +1620,42 @@ fn a_list_starts_again_where_its_number_says_so() {
 }
 
 #[test]
+fn spaces_before_the_next_tab_do_not_move_text_at_a_tab_in_the_middle() {
+    let line = |middle: &str, right: u32| {
+        format!(
+            r#"<w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="2000"/><w:tab w:val="right" w:pos="{right}"/></w:tabs></w:pPr><w:r><w:tab/></w:r><w:r><w:t xml:space="preserve">{middle}</w:t></w:r><w:r><w:tab/><w:t>last</w:t></w:r></w:p>"#
+        )
+    };
+    let place = |middle: &str, right: u32| {
+        let svg = &arial_pages(&line(middle, right), &[])[0];
+        (position(svg, middle).0, position(svg, "last"))
+    };
+    let (near, far) = (place("word", 4000), place("word  ", 4000));
+    // The text is anchored in its middle with its spaces.
+    assert!(
+        close(far.0 - near.0, 2.0 * 2.77832 / 2.0),
+        "{near:?} {far:?}"
+    );
+    assert_eq!(near.1, far.1);
+    // Where the next text has no room, it stands behind those spaces.
+    let (near, far) = (place("word", 2500), place("word  ", 2500));
+    assert!(close(far.1.0 - near.1.0, 2.0 * 2.77832), "{near:?} {far:?}");
+}
+
+#[test]
+fn a_sign_of_a_symbol_font_that_is_not_there_makes_its_line_taller() {
+    let sign = |font: &str| {
+        let sign = format!(
+            r#"<w:p><w:r><w:sym w:font="{font}" w:char="F070"/></w:r><w:r><w:t>sign</w:t></w:r></w:p>"#
+        );
+        position_of(&arial_pages(&(sign + &paragraph("next")), &[])[0], "next")
+    };
+    // A line of Arial Unicode MS is 1.34 ems tall here, and one of Arial 1.15.
+    let taller = sign("Monotype Sorts") - sign("Arial");
+    assert!(close(taller, 1.9), "{taller}");
+}
+
+#[test]
 fn tabs_lead_on_in_a_centred_line() {
     let body = r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>one</w:t></w:r><w:r><w:tab/><w:t>two</w:t></w:r></w:p>"#;
     let svg = &arial_pages(body, &[])[0];

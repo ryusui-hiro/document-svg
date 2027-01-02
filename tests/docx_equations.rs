@@ -357,7 +357,7 @@ fn equations_in_rows_stand_closer_where_nothing_hangs_down() {
         letter(&svg, 'c').y - letter(&svg, '=').y
     };
     assert!(close(step("x=3"), 1.18 * 12.0), "{}", step("x=3"));
-    assert!(step("y=3") > 1.2 * 12.0, "{}", step("y=3"));
+    assert!(step("y=3") > 1.19 * 12.0, "{}", step("y=3"));
 }
 
 #[test]

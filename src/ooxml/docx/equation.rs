@@ -1858,7 +1858,7 @@ fn special_letter(character: char, letters: Letters) -> Option<char> {
 /// its size.
 fn reach(character: char, italic: bool) -> (f64, f64) {
     match character {
-        '0'..='9' => (0.67, 0.01),
+        '0'..='9' => (0.66, 0.01),
         'b' | 'd' | 'h' | 'k' | 'l' => (0.69, 0.01),
         'f' => (0.69, if italic { 0.2 } else { 0.0 }),
         'i' => (0.66, 0.01),

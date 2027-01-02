@@ -1137,6 +1137,19 @@ impl Run {
             run.fonts.latin = Some("Arial".to_owned());
             return run.reach(false, stands);
         }
+        if ('\u{f020}'..='\u{f0ff}').contains(&character)
+            && !self.fonts.latin.as_deref().is_some_and(is_symbol_font)
+        {
+            // A sign of a symbol font that the computer lacks makes its line
+            // as tall as Arial Unicode MS, in which Word looks for it.
+            if (self.fonts.latin.as_deref()).is_some_and(|font| !is_known(font)) {
+                let size = self.font_size + self.shrunk;
+                let (above, below) = (1.069 * size, 0.271 * size);
+                let offset = self.raised - stands.offset(above, below);
+                return ((above + offset).max(0.0), (below - offset).max(0.0));
+            }
+            return self.reach(false, stands);
+        }
         self.reach(self.fonts.draws_east_asian(character), stands)
     }
 
