@@ -6,7 +6,7 @@
 
 use super::layout::{Kind, Layout};
 use super::model::{Block, OBJECT, Table, TableCell, TableRow, TableWidth, TextFlow};
-use super::table::{cell_margins, table_margins};
+use super::table::{cell_margins, edge_margins};
 
 /// How close the widths kept in the file have to be to the ones worked out
 /// here to be used in their place. Word has measured them with the real
@@ -72,8 +72,7 @@ impl Layout<'_> {
             .spacing
             .map_or(0.0, |gap| gap * 2.0 * (count + 1) as f64);
         let room = if self.reaches_out(table) {
-            let margins = table_margins(table);
-            room + margins[1] + margins[3]
+            room + edge_margins(table).iter().sum::<f64>()
         } else {
             room
         };

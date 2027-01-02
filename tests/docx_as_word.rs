@@ -445,6 +445,28 @@ fn a_header_shows_the_heading_of_its_page() {
 }
 
 #[test]
+fn a_heading_in_a_header_is_in_the_font_of_the_field() {
+    let times = r#"<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/></w:rPr>"#;
+    let field = field(r#"STYLEREF "Chapter""#, "Stale").replace("<w:r>", &format!("<w:r>{times}"));
+    let header = format!(r#"<w:hdr xmlns:w="w"><w:p>{field}</w:p></w:hdr>"#);
+    let styles = arial(
+        "<w:pPrDefault/>",
+        r#"<w:style w:type="paragraph" w:styleId="C1"><w:name w:val="Chapter"/></w:style>"#,
+    );
+    let pages = pages_with(
+        &formatted(r#"<w:pStyle w:val="C1"/>"#, "Birds"),
+        r#"<w:headerReference w:type="default" r:id="header"/>"#,
+        &[
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/header.xml", header.as_bytes()),
+        ],
+    );
+    let text = &pages[0][pages[0].find("docx-header").unwrap()..];
+    let text = &text[..text.find("Birds").unwrap()];
+    assert!(text.contains("Times New Roman"), "{text}");
+}
+
+#[test]
 fn arabic_text_has_the_size_and_weight_for_complex_scripts() {
     let body = r#"<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:rPr><w:rtl/><w:bCs/><w:sz w:val="20"/><w:szCs w:val="32"/></w:rPr><w:t>كتاب</w:t></w:r></w:p>"#;
     let pages = arial_pages(body, &[]);
@@ -454,6 +476,15 @@ fn arabic_text_has_the_size_and_weight_for_complex_scripts() {
     assert!(element.contains(r#"font-size="16""#), "{element}");
     assert!(element.contains(r#"font-weight="700""#), "{element}");
     assert!(element.contains(r#"text-anchor="end""#), "{element}");
+}
+
+#[test]
+fn arabic_text_without_a_size_of_its_own_has_ten_points() {
+    let body = r#"<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:rPr><w:rtl/><w:sz w:val="32"/></w:rPr><w:t>كتاب</w:t></w:r></w:p>"#;
+    let svg = arial_pages(body, &[]).remove(0);
+    let at = svg.find("كتاب").unwrap();
+    let element = &svg[svg[..at].rfind("<text ").unwrap()..at];
+    assert!(element.contains(r#"font-size="10""#), "{element}");
 }
 
 #[test]
@@ -1009,6 +1040,43 @@ fn cells_stand_apart_where_the_table_asks_for_it() {
 }
 
 #[test]
+fn cells_with_no_room_between_them_have_lines_of_their_own() {
+    let rows = ["one", "two"].map(|text| {
+        let cells = [text, "beside"].map(|text| cell("", &paragraph(text)));
+        format!("<w:tr>{}</w:tr>", cells.concat())
+    });
+    let step = |properties: &str| {
+        let svg = arial_pages(&two_columns(properties, &rows.concat()), &[]).remove(0);
+        position(&svg, "two").1 - position(&svg, "one").1
+    };
+    let (shared, own) = (
+        step(""),
+        step(r#"<w:tblCellSpacing w:w="0" w:type="dxa"/>"#),
+    );
+    assert!(close(own - shared, 1.0), "{shared} {own}");
+}
+
+#[test]
+fn a_table_reaches_out_by_the_margins_of_its_first_row_up_to_word_2010() {
+    let own = r#"<w:tcMar><w:left w:w="200" w:type="dxa"/></w:tcMar>"#;
+    let row = format!(
+        "<w:tr>{}{}</w:tr>",
+        cell(own, &paragraph("one")),
+        cell("", &paragraph("two"))
+    );
+    let place = |mode: u32| {
+        let settings = settings(mode, "");
+        let extra: [(&str, &[u8]); 1] = [("word/settings.xml", settings.as_bytes())];
+        let indent = r#"<w:tblInd w:w="0" w:type="dxa"/>"#;
+        let svg = arial_pages(&two_columns(indent, &row), &extra).remove(0);
+        position(&svg, "one").0
+    };
+    // The text stands at the margin of the page.
+    assert!(close(place(14), 50.0), "{}", place(14));
+    assert!(place(15) > 59.0, "{}", place(15));
+}
+
+#[test]
 fn a_table_in_a_cell_does_not_reach_out_of_it() {
     let margins = r#"<w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar>"#;
     let table = |text: &str| {
@@ -1307,6 +1375,21 @@ fn a_row_whose_height_does_not_fit_moves_with_its_heading() {
     let pages = arial_pages(&body(800), &[]);
     assert!(!pages[0].contains(">heading<"));
     assert!(pages[1].contains(">heading<") && pages[1].contains(">left<"));
+}
+
+#[test]
+fn a_heading_row_goes_with_a_row_of_empty_cells() {
+    let heading = format!(
+        "<w:tr>{}{}</w:tr>",
+        cell("", &formatted("<w:keepNext/>", "heading")),
+        cell("", &formatted("<w:keepNext/>", "beside"))
+    );
+    let empty = format!("<w:tr>{0}{0}</w:tr>", cell("", "<w:p/>"));
+    let body = |lines: usize| filled(lines) + &two_columns("", &(heading.clone() + &empty));
+    // 200 points hold 17 lines.
+    assert!(arial_pages(&body(14), &[])[0].contains(">heading<"));
+    let pages = arial_pages(&body(16), &[]);
+    assert!(!pages[0].contains(">heading<") && pages[1].contains(">heading<"));
 }
 
 #[test]
@@ -1664,7 +1747,7 @@ fn a_heading_field_passes_over_text_that_shows_nothing() {
             ("word/header.xml", header.as_bytes()),
         ],
     );
-    position(&pages[0], "Part 1");
+    assert!(pages[0].contains(">[Part 1]<"), "{}", pages[0]);
     let header = &pages[1][pages[1].find("docx-header").unwrap()..];
     let header = &header[..header.find("</text>").unwrap()];
     assert!(
@@ -1773,6 +1856,30 @@ fn text_goes_on_behind_a_tab_past_the_margin_up_to_word_2010() {
     assert!(close(x, 370.0) && same, "{x} {same}");
     let (x, _) = place(15);
     assert!(x < 350.0, "{x}");
+}
+
+#[test]
+fn text_goes_on_behind_a_tab_past_the_indent_up_to_word_2010() {
+    // The text is 300 points wide; its indent leaves 200, and the tab stops
+    // at 220.
+    let body = r#"<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="4400"/></w:tabs><w:ind w:right="2000"/></w:pPr><w:r><w:t>one</w:t></w:r><w:r><w:tab/><w:t>two</w:t></w:r></w:p>"#;
+    let settings = settings(14, "");
+    let svg = arial_pages(body, &[("word/settings.xml", settings.as_bytes())]).remove(0);
+    let ((_, one), (x, two)) = (position(&svg, "one"), position(&svg, "two"));
+    assert!(close(x, 270.0) && close(one, two), "{x} {one} {two}");
+}
+
+#[test]
+fn text_behind_a_page_break_at_the_start_is_the_first_line() {
+    let place = |before: &str| {
+        let body = format!(
+            r#"<w:p><w:pPr><w:ind w:left="1000" w:hanging="1000"/></w:pPr>{before}<w:r><w:br w:type="page"/></w:r><w:r><w:t>text</w:t></w:r></w:p>"#
+        );
+        position(&arial_pages(&body, &[])[1], "text").0
+    };
+    assert!(close(place(""), 50.0), "{}", place(""));
+    let behind = place("<w:r><w:t>more</w:t></w:r>");
+    assert!(close(behind, 100.0), "{behind}");
 }
 
 #[test]
@@ -2830,6 +2937,20 @@ fn the_text_of_a_table_counts_as_the_next_paragraph_of_the_same_style() {
     };
     let closer = place("") - place("<w:contextualSpacing/>");
     assert!(close(closer, 20.0), "{closer}");
+}
+
+#[test]
+fn space_left_out_between_paragraphs_of_a_style_still_counts_for_the_next() {
+    let step = |before: u32| {
+        let upper = r#"<w:spacing w:after="400"/><w:contextualSpacing/>"#;
+        let lower = format!(r#"<w:spacing w:before="{before}"/>"#);
+        let body = formatted(upper, "one") + &formatted(&lower, "two");
+        let svg = arial_pages(&body, &[]).remove(0);
+        position(&svg, "two").1 - position(&svg, "one").1
+    };
+    assert!(close(step(0), ARIAL_LINE), "{}", step(0));
+    assert!(close(step(300), ARIAL_LINE), "{}", step(300));
+    assert!(close(step(500), ARIAL_LINE + 5.0), "{}", step(500));
 }
 
 #[test]

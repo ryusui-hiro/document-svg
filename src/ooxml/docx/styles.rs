@@ -794,6 +794,7 @@ impl Default for Styles {
                 line_spacing: Some(LineSpacing::Multiple(1.0)),
                 look: Look {
                     kerning: Some(1.0),
+                    complex_size: Some(12.0),
                     ..Look::default()
                 },
                 ..ParagraphStyle::default()

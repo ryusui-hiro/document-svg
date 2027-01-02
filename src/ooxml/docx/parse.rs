@@ -361,6 +361,8 @@ impl<R: Read + Seek> Parser<'_, R> {
                     below.style.space_before = Some(0.0);
                 }
             }
+            // What the one above leaves out still counts for the next.
+            let shared = above.style.space_after.unwrap_or(0.0);
             if above.style_id == below.style_id {
                 if above.style.contextual_spacing == Some(true) {
                     above.style.space_after = Some(0.0);
@@ -374,7 +376,6 @@ impl<R: Read + Seek> Parser<'_, R> {
             }
             // The space after one and the space before the next share their room:
             // the larger of the two parts them.
-            let shared = above.style.space_after.unwrap_or(0.0);
             if let Some(space) = &mut below.style.space_before {
                 *space = (*space - shared).max(0.0);
             }
@@ -792,7 +793,7 @@ impl<R: Read + Seek> Parser<'_, R> {
             ("tblPr", "bidiVisual") => table.right_to_left = toggle_value(start),
             ("tblPr", "tblInd") => table.indent = table_points(start),
             ("tblPr", "tblCellSpacing") => {
-                table.spacing = table_points(start).filter(|spacing| *spacing > 0.0);
+                table.spacing = table_points(start).filter(|spacing| *spacing >= 0.0);
             }
             ("tblPr", "tblLook") => table.look = TableLook::read(start),
             ("tblPr", "tblLayout") => {
@@ -932,7 +933,9 @@ impl<R: Read + Seek> Parser<'_, R> {
         if let Some(paragraph) = story.paragraph.as_mut()
             && !run.hidden
         {
-            paragraph.runs.push(run.with_text(field.marker()));
+            let mut run = run.with_text(field.marker());
+            run.settle(self.theme);
+            paragraph.runs.push(run);
         }
         if let Some(styles) = &mut self.referenced_styles
             && !field.style.is_empty()

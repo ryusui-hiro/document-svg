@@ -323,6 +323,13 @@ impl Glyphs {
         self.back = share * self.width(0..count);
     }
 
+    /// Whether a line from `from` is the first of its paragraph, with at most
+    /// page breaks before it.
+    pub(super) fn is_first(&self, from: usize) -> bool {
+        let breaks = |glyph: &Glyph| break_of(glyph.character) == Some(LineEnd::Page);
+        self.list[..from].iter().all(breaks)
+    }
+
     /// Where a line from `from` starts, from its indent.
     pub(super) fn line_start(&self, from: usize) -> f64 {
         if from == 0 { -self.back } else { 0.0 }
@@ -345,7 +352,7 @@ impl Glyphs {
         let line = |end: usize, kind: LineEnd| Line {
             range: from..end,
             end: kind,
-            first: from == 0,
+            first: self.is_first(from),
         };
         while let Some(&glyph) = self.list.get(index) {
             if let Some(kind) = break_of(glyph.character) {
@@ -643,7 +650,7 @@ impl Glyphs {
                 );
                 if room.passes
                     && kind == TabKind::Left
-                    && stop > room.margin + 0.01
+                    && stop > room.start + room.width + 0.01
                     && stops
                         .iter()
                         .any(|own| own.kind == kind && own.position == stop)

@@ -789,9 +789,8 @@ impl Run {
                 self.fonts.latin.clone_from(&self.fonts.complex);
                 self.fonts.beyond_ascii.clone_from(&self.fonts.complex);
             }
-            if let Some(size) = self.look.complex_size {
-                self.font_size = size;
-            }
+            // Word goes by no other size where none is given for such text.
+            self.font_size = self.look.complex_size.unwrap_or(10.0);
             self.bold = self.look.complex_bold.unwrap_or(false);
             self.italic = self.look.complex_italic.unwrap_or(false);
         }

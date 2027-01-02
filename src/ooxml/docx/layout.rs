@@ -292,6 +292,11 @@ impl Buffer {
         self.nodes.is_empty()
     }
 
+    /// Whether it has no paragraphs, not even empty ones.
+    pub(super) fn has_no_pieces(&self) -> bool {
+        self.marks.is_empty()
+    }
+
     /// How tall the first piece is.
     pub(super) fn first_height(&self) -> f64 {
         self.marks
@@ -2392,7 +2397,7 @@ impl Layout<'_> {
         let mut heights = Vec::new();
         let mut at = 0usize;
         loop {
-            let room = line_room(style, width, at == 0, self.settings);
+            let room = line_room(style, width, glyphs.is_first(at), self.settings);
             let (line, next) = glyphs.line(at, &room);
             let (height, _, extra) = self.line_size(&glyphs, &line, paragraph);
             heights.push((height, extra, note_references(&glyphs, &line, self)));
@@ -3190,7 +3195,7 @@ impl Layout<'_> {
         let mut at = at;
         loop {
             let (mut top, mut place) = (y, span);
-            let mut room = line_room(style, place.1, at == 0, self.settings);
+            let mut room = line_room(style, place.1, glyphs.is_first(at), self.settings);
             room.width += self.region.slack;
             let (mut line, mut next) = glyphs.line(at, &room);
             let mut size = self.line_size(glyphs, &line, paragraph);
@@ -3208,7 +3213,7 @@ impl Layout<'_> {
                     // last piece is the one that the code below ends with.
                     for (index, free) in spans.iter().enumerate() {
                         place = *free;
-                        room = line_room(style, place.1, at == 0, self.settings);
+                        room = line_room(style, place.1, glyphs.is_first(at), self.settings);
                         room.start += place.0 - span.0;
                         room.width += self.region.slack;
                         (line, next) = glyphs.line(at, &room);

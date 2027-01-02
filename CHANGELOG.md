@@ -31,6 +31,16 @@
   - A table in a web page that is stored in a document, with cells that share their lines, reaches out of the margin as in Word.
 - The text after the number of a list item stands at a tab stop that the number reaches right up to, as `1.` does in Times New Roman with the stop that older Word files set. It went on to the next one.
 - A paragraph that ends beside a picture, with a line break and no more text, ends there. It took a line below the picture, and could take the picture's title to the next page.
+- Text in the header or the footer of a Word document that repeats a heading of the page (`STYLEREF`) is in the font of the document. It was in Arial.
+- More small differences from Word are gone. **Coordinates in the SVG change** for documents with these:
+  - The heading row of a table goes to the next page with a row of empty cells that does not fit, where it keeps with the next.
+  - In documents of Word 2010 and older, text goes on behind a tab whose stop is past the right indent of its paragraph.
+  - Space that two paragraphs of a style leave out between them still counts against the space that the lower one asks for.
+  - Arabic and Hebrew text whose file gives no size for it (`w:szCs`) has 10 points.
+  - Cells of a table that asks for no room between them (`<w:tblCellSpacing w:w="0"/>`) have lines of their own, above and below each other.
+  - Up to Word 2010, a table reaches out of the text by the margins of the cells of its first row, where they have margins of their own.
+  - Text behind a page break that starts its paragraph stands where the first line does.
+  - In equations, a superscript in a root or under a fraction line is raised less, a minus after a sign and a space belongs to what follows it, and `∑` within text and the braces around two or three lines have the width that Word gives them. A fraction keeps more room over a root, and rows of equations in which nothing hangs down stand closer.
 - Word 2010 and older documents that set punctuation closer set spaces closer by a fifth at most to take one more word. It was a quarter.
 - Bold Meiryo and Microsoft YaHei, slanted bold Georgia, DengXian Light, STKaiti and Arial Nova have the widths that Office gives them.
 - On Linux computers with the IPA fonts, text in ＭＳ Ｐゴシック, ＭＳ Ｐ明朝 and the HGP fonts is shown in IPAPGothic or IPAPMincho where the Noto fonts are missing. Brackets lay over the character after them.
