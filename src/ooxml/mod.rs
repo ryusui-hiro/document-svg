@@ -166,6 +166,17 @@ pub(crate) fn text_advance_factor(character: char) -> f64 {
     if character == '\u{3000}' {
         return 1.0;
     }
+    // The spaces that are made for a width.
+    match character {
+        '\u{2000}' | '\u{2002}' => return 0.5,
+        '\u{2001}' | '\u{2003}' => return 1.0,
+        '\u{2004}' => return 1.0 / 3.0,
+        '\u{2005}' => return 0.25,
+        '\u{2006}' => return 1.0 / 6.0,
+        '\u{2009}' => return 0.2,
+        '\u{200a}' => return 0.1,
+        _ => {}
+    }
     if character.is_whitespace() {
         return 0.28;
     }

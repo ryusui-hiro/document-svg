@@ -540,6 +540,9 @@ pub(super) struct Layout<'a> {
     /// What a line's number looks like, and the number of the line before.
     line_number: Run,
     line_count: usize,
+    /// The room that objects of a header or footer take from its text above
+    /// the paragraph that they hang on.
+    story_ahead: Vec<Exclusion>,
     /// The table row drawn last, and where it ended.
     pub(super) drawn_row: Option<(usize, f64)>,
 }
@@ -786,6 +789,7 @@ fn lay_out(
         joined: false,
         line_number: document.line_number.clone(),
         line_count: first.setup.line_numbers.map_or(0, |numbers| numbers.start),
+        story_ahead: Vec::new(),
         drawn_row: None,
         setup,
     };
@@ -1403,9 +1407,11 @@ impl Layout<'_> {
         let mut top = setup.margin_top;
         let mut bottom = setup.height - setup.margin_bottom;
         if !header.is_empty() {
+            self.room_in_story(header, &region(false), setup.header)?;
             self.region = region(false);
             self.y = setup.header;
             self.blocks(header)?;
+            self.exclusions.retain(|exclusion| !exclusion.ahead);
             if !setup.fixed_top {
                 top = top.max(self.y.min(setup.height * 0.75));
             }
@@ -1420,15 +1426,45 @@ impl Layout<'_> {
                 Ok(())
             })?;
             self.restore_counters(counters);
+            let foot = setup.height - setup.footer - height;
+            self.room_in_story(footer, &region(true), foot)?;
             self.region = region(true);
-            self.y = setup.height - setup.footer - height;
+            self.y = foot;
             if !setup.fixed_bottom {
                 bottom = bottom.min(self.y.max(setup.height * 0.25));
             }
             self.blocks(footer)?;
+            self.exclusions.retain(|exclusion| !exclusion.ahead);
         }
         self.pending_notes.clear();
         Ok((top, bottom))
+    }
+
+    /// Keeps the room free that objects of a header or footer take from its
+    /// text above the paragraph that they hang on.
+    fn room_in_story(&mut self, blocks: &[Block], region: &Region, top: f64) -> Result<()> {
+        if !blocks.iter().skip(1).any(Block::holds_wrapped) {
+            return Ok(());
+        }
+        let counters = self.save_counters();
+        let mut known: Vec<Exclusion> = Vec::new();
+        // Text that makes room can move the objects themselves.
+        for _ in 0..3 {
+            self.story_ahead.clear();
+            self.capture(region.clone(), |layout| {
+                layout.exclusions.clone_from(&known);
+                layout.y = top;
+                layout.blocks(blocks)
+            })?;
+            let found = std::mem::take(&mut self.story_ahead);
+            if found == known {
+                break;
+            }
+            known = found;
+        }
+        self.restore_counters(counters);
+        self.exclusions.append(&mut known);
+        Ok(())
     }
 
     /// Sets the header and the footer once more where they show text of the
@@ -4269,6 +4305,12 @@ impl Layout<'_> {
         let Some(exclusion) = self.exclusions.last() else {
             return;
         };
+        if matches!(self.region.kind, Kind::Story { .. }) && exclusion.top < self.y - 0.5 {
+            self.story_ahead.push(Exclusion {
+                ahead: true,
+                ..exclusion.clone()
+            });
+        }
         if self.region.kind == Kind::Body
             && place.is_fixed()
             && exclusion.bottom > self.column_top

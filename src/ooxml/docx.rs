@@ -28,7 +28,7 @@ use quick_xml::events::Event;
 use crate::convert::{ConvertOptions, PageConsumer};
 use crate::error::{Error, Result};
 use crate::ooxml::element::Element;
-use crate::ooxml::font_metrics::{is_held, is_known};
+use crate::ooxml::font_metrics::{is_gone, is_held, is_known, plain_name};
 use crate::ooxml::pptx::Theme;
 use crate::ooxml::xlsx_drawing::picture_from_bytes;
 use crate::ooxml::{ZipPackage, attribute, local_name, parse_f64};
@@ -334,6 +334,8 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
     let mut buffer = Vec::new();
     let mut table = FontTable::default();
     let mut font = String::new();
+    // The Chinese fonts that are not known, and whether they have serifs.
+    let mut chinese: HashMap<String, bool> = HashMap::new();
     for _ in 0..max_events {
         match reader.read_event_into(&mut buffer)? {
             Event::Start(start) | Event::Empty(start) => match local_name(start.name().as_ref()) {
@@ -362,12 +364,31 @@ fn other_font_names(xml: &[u8], max_events: usize) -> Result<FontTable> {
                 b"charset" if attribute(&start, b"val").as_deref() == Some("02") => {
                     table.device_fonts.insert(font.clone());
                 }
+                b"charset" if attribute(&start, b"val").as_deref() == Some("86") => {
+                    if !is_known(&font) || is_gone(&plain_name(&font)) {
+                        chinese.entry(font.clone()).or_default();
+                    }
+                }
+                b"family" if attribute(&start, b"val").as_deref() == Some("roman") => {
+                    if let Some(has_serifs) = chinese.get_mut(&font) {
+                        *has_serifs = true;
+                    }
+                }
                 _ => {}
             },
             Event::Eof => break,
             _ => {}
         }
         buffer.clear();
+    }
+    // What Word shows instead where it knows no more of a font.
+    for (font, has_serifs) in chinese {
+        let other = if has_serifs {
+            "SimSun"
+        } else {
+            "Microsoft YaHei"
+        };
+        table.other_names.entry(font).or_insert(other.to_owned());
     }
     Ok(table)
 }

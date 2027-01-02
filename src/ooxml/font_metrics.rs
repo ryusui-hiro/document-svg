@@ -882,11 +882,14 @@ impl FontMetrics {
     /// The advance of `character` in the East Asian font, or in the Latin one.
     pub(crate) fn advance_in(self, character: char, wide: bool) -> f64 {
         let general = text_advance_factor(character);
-        // Word prints the no-break hyphen as a hyphen.
-        let character = if character == '\u{2011}' {
-            '-'
-        } else {
-            character
+        let character = match character {
+            // Word prints the no-break hyphen as a hyphen.
+            '\u{2011}' => '-',
+            // Fonts have an en space as wide as the dash of that name, and a
+            // figure space as wide as a digit.
+            '\u{2000}' | '\u{2002}' if !wide => '\u{2013}',
+            '\u{2007}' if !wide => '0',
+            _ => character,
         };
         if general <= 0.0 || character == '\t' {
             return general;

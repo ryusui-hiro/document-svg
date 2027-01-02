@@ -156,11 +156,17 @@ impl Fonts {
             };
             // The font of another name that the document tells stands for one
             // that is not at hand.
+            let gone = is_gone(&plain_name(named));
             let other = theme
                 .other_names
                 .get(named)
-                .filter(|_| !is_known(named) || is_gone(&plain_name(named)));
-            let named = other.map_or(named, String::as_str);
+                .filter(|_| !is_known(named) || gone);
+            let named = match other {
+                Some(other) => other.as_str(),
+                // The document tells nothing of its look.
+                None if gone => "SimSun",
+                None => named,
+            };
             (!named.is_empty()).then(|| named.to_owned())
         };
         let latin = name(&self.latin).or_else(|| name(&self.beyond_ascii));

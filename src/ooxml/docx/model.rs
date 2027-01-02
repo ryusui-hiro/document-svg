@@ -1041,6 +1041,12 @@ pub(super) enum Block {
 }
 
 impl Block {
+    /// Whether an object here has text around it.
+    pub(super) fn holds_wrapped(&self) -> bool {
+        matches!(self, Self::Paragraph(paragraph)
+            if paragraph.floating.iter().any(|(anchor, _)| anchor.wrap != Wrap::None))
+    }
+
     /// Whether something stands at a fixed place of the page here with the
     /// text around it.
     pub(super) fn holds_fixed(&self) -> bool {
